@@ -135,6 +135,7 @@ export class OverviewController {
               exerciseMinutes: todayHealth.exerciseMinutes,
               exerciseKind: todayHealth.exerciseKind,
               sleepMinutes: todayHealth.sleepMinutes,
+              morningPulse: todayHealth.morningPulse,
             }
           : null,
         weekExerciseMinutes: weekHealthSum._sum.exerciseMinutes ?? 0,

@@ -53,6 +53,7 @@ export interface HealthLog {
   sleepMinutes?: number | null;
   sleepWindow?: string | null;
   deepSleepPct?: number | null;
+  morningPulse?: number | null;
   source?: string;
   updatedAt?: string;
 }
@@ -65,6 +66,7 @@ export interface HealthSource {
   exercisePath?: string | null;
   sleepPath?: string | null;
   deepSleepPath?: string | null;
+  morningPulsePath?: string | null;
   enabled: boolean;
   lastFetchedAt?: string | null;
   lastError?: string | null;
@@ -204,6 +206,7 @@ export interface OverviewToday {
       exerciseMinutes?: number | null;
       exerciseKind?: string | null;
       sleepMinutes?: number | null;
+      morningPulse?: number | null;
     } | null;
     weekExerciseMinutes: number;
     weekExerciseGoal: number;

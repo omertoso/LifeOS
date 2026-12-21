@@ -257,6 +257,7 @@ model HealthLog {
   sleepMinutes    Int? // 昨晚睡眠时长（分钟）
   sleepWindow     String? // 作息区间展示用，如 "23:40–07:10"
   deepSleepPct    Int? // 深睡占比 0-100
+  morningPulse    Int? // 今日晨脉（次/分钟），起床后静息心率
   source          String   @default("manual") // manual | auto
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -272,6 +273,7 @@ model HealthSource {
   exercisePath  String?
   sleepPath     String?
   deepSleepPath String?
+  morningPulsePath String? // 晨脉路径（次/分钟）
   enabled       Boolean   @default(false)
   lastFetchedAt DateTime?
   lastError     String?

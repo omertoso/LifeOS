@@ -470,6 +470,10 @@ export function TodayPage() {
                 label="睡眠"
                 value={data.health.today?.sleepMinutes != null ? `${(data.health.today.sleepMinutes / 60).toFixed(1)} h` : "—"}
               />
+              <Field
+                label="晨脉"
+                value={data.health.today?.morningPulse != null ? `${data.health.today.morningPulse} 次/分` : "—"}
+              />
             </Fields>
             <div style={{ padding: "12px 14px" }}>
               <div

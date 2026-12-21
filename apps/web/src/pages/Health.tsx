@@ -19,6 +19,7 @@ interface TodayDraft {
   sleepMinutes?: number | null;
   sleepWindow?: string | null;
   deepSleepPct?: number | null;
+  morningPulse?: number | null;
 }
 
 interface SourceFormValues {
@@ -27,6 +28,7 @@ interface SourceFormValues {
   exercisePath?: string;
   sleepPath?: string;
   deepSleepPath?: string;
+  morningPulsePath?: string;
   enabled?: boolean;
 }
 
@@ -36,6 +38,7 @@ interface SourceBody {
   exercisePath?: string | null;
   sleepPath?: string | null;
   deepSleepPath?: string | null;
+  morningPulsePath?: string | null;
   enabled?: boolean;
 }
 
@@ -127,6 +130,7 @@ export function HealthPage() {
       sleepMinutes: todayRow.sleepMinutes ?? null,
       sleepWindow: todayRow.sleepWindow ?? null,
       deepSleepPct: todayRow.deepSleepPct ?? null,
+      morningPulse: todayRow.morningPulse ?? null,
     });
   }, [todayRow?.day, todayRow?.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -171,6 +175,7 @@ export function HealthPage() {
       exercisePath: s?.exercisePath ?? undefined,
       sleepPath: s?.sleepPath ?? undefined,
       deepSleepPath: s?.deepSleepPath ?? undefined,
+      morningPulsePath: s?.morningPulsePath ?? undefined,
       enabled: s?.enabled ?? false,
     });
     setSourceOpen(true);
@@ -184,6 +189,7 @@ export function HealthPage() {
       exercisePath: v.exercisePath ?? null,
       sleepPath: v.sleepPath ?? null,
       deepSleepPath: v.deepSleepPath ?? null,
+      morningPulsePath: v.morningPulsePath ?? null,
       enabled: v.enabled ?? false,
     });
     setSourceOpen(false);
@@ -225,6 +231,19 @@ export function HealthPage() {
     return { labels: days.map((d) => dayjs(d).format("M.D")), values, avg };
   }, [all, today]);
 
+  const last14Pulse = useMemo(() => {
+    const days = Array.from({ length: 14 }, (_, i) => dayjs(today).subtract(13 - i, "day").format("YYYY-MM-DD"));
+    const byDay = new Map(all.map((l) => [l.day, l]));
+    const points = days
+      .map((d) => ({ value: byDay.get(d)?.morningPulse ?? null, takenAt: d }))
+      .filter((p): p is { value: number; takenAt: string } => p.value != null);
+    const avg = points.length
+      ? Math.round(points.reduce((s, p) => s + p.value, 0) / points.length)
+      : null;
+    return { points, avg };
+  }, [all, today]);
+  const pulseDelta = draft.morningPulse != null && last14Pulse.avg != null ? draft.morningPulse - last14Pulse.avg : null;
+
   const sleepHours = draft.sleepMinutes != null ? round1(draft.sleepMinutes / 60) : null;
   const src = source.data;
 
@@ -233,7 +252,7 @@ export function HealthPage() {
       <PageHead
         eyebrow="HEALTH"
         title="健康记录"
-        desc="每天一行：体重、运动、睡眠。手动记，或者接手表的 JSON 接口自动采集"
+        desc="每天一行：体重、晨脉、运动、睡眠。手动记，或者接手表的 JSON 接口自动采集"
         actions={
           <>
             {src?.enabled && <Chip tone="green">自动采集中</Chip>}
@@ -250,7 +269,7 @@ export function HealthPage() {
         <Loading label="LOADING HEALTH" />
       ) : (
         <>
-          {/* 今日三联：主值 + 调节控件 */}
+          {/* 今日四联：主值 + 调节控件 */}
           <div className="card-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", marginTop: 18 }}>
             {/* 体重 */}
             <article className="card">
@@ -280,6 +299,40 @@ export function HealthPage() {
                   onPressEnter={() => draft.weightKg != null && patchToday({ weightKg: draft.weightKg })}
                 />
                 <Button variant="icon" ariaLabel="体重加 0.1" onClick={() => patchToday({ weightKg: round1((draft.weightKg ?? 70) + 0.1) })} icon={<PlusOutlined />} />
+              </div>
+            </article>
+
+            {/* 晨脉 */}
+            <article className="card">
+              <div className="field-k">今日晨脉</div>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 5, marginTop: 8 }}>
+                <span className="mono" style={{ fontSize: 28, fontWeight: 500, lineHeight: 1 }}>
+                  {draft.morningPulse ?? "—"}
+                </span>
+                <span style={{ fontSize: "var(--fs-md)", color: "var(--text-3)" }}>次/分钟</span>
+                {pulseDelta != null && pulseDelta !== 0 && (
+                  <span style={{ marginLeft: 8, fontSize: "var(--fs-xs)", color: pulseDelta > 0 ? "var(--yellow-ink)" : "var(--green)" }}>
+                    {pulseDelta > 0 ? "+" : ""}
+                    {pulseDelta} 次 · 较近两周均值
+                  </span>
+                )}
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 12 }}>
+                <Button variant="icon" ariaLabel="晨脉减 1" onClick={() => patchToday({ morningPulse: Math.max(30, (draft.morningPulse ?? 70) - 1) })} icon={<MinusOutlined />} />
+                <InputNumber
+                  value={draft.morningPulse ?? undefined}
+                  min={30}
+                  max={250}
+                  step={1}
+                  style={{ width: 96 }}
+                  onChange={(v) => setDraft((d) => ({ ...d, morningPulse: v ?? null }))}
+                  onBlur={() => draft.morningPulse != null && patchToday({ morningPulse: draft.morningPulse })}
+                  onPressEnter={() => draft.morningPulse != null && patchToday({ morningPulse: draft.morningPulse })}
+                />
+                <Button variant="icon" ariaLabel="晨脉加 1" onClick={() => patchToday({ morningPulse: Math.min(250, (draft.morningPulse ?? 70) + 1) })} icon={<PlusOutlined />} />
+              </div>
+              <div style={{ marginTop: 10, fontSize: "var(--fs-micro)", color: "var(--text-4)" }}>
+                起床后静息测量 · 参考 60–100 次/分钟
               </div>
             </article>
 
@@ -377,9 +430,21 @@ export function HealthPage() {
             </Panel>
           </div>
 
-          <div className="cols cols--detail">
+          <div style={{ marginTop: 12 }}>
             <Panel
               no="02"
+              title="晨脉 · 近 14 天"
+              count={last14Pulse.avg != null ? `均值 ${last14Pulse.avg} 次/分钟` : "暂无数据"}
+            >
+              <div className="panel-body-pad">
+                <LineChart points={last14Pulse.points} height={200} formatValue={(v) => `${v} 次/分`} />
+              </div>
+            </Panel>
+          </div>
+
+          <div className="cols cols--detail">
+            <Panel
+              no="03"
               title="运动 · 本周分钟"
               count={`${weekExercise} / ${HEALTH_GOALS.weeklyExerciseMinutes}`}
             >
@@ -402,7 +467,7 @@ export function HealthPage() {
               </div>
             </Panel>
 
-            <Panel no="03" title="睡眠 · 近 14 天" count={last14Sleep.avg != null ? `均值 ${last14Sleep.avg}h` : "暂无数据"}>
+            <Panel no="04" title="睡眠 · 近 14 天" count={last14Sleep.avg != null ? `均值 ${last14Sleep.avg}h` : "暂无数据"}>
               <div className="panel-body-pad">
                 <DayBars
                   values={last14Sleep.values}
@@ -446,6 +511,9 @@ export function HealthPage() {
             </Form.Item>
             <Form.Item name="deepSleepPath" label="深睡占比路径（%）">
               <Input placeholder="deepSleepPct（可选）" />
+            </Form.Item>
+            <Form.Item name="morningPulsePath" label="晨脉路径（次/分钟）">
+              <Input placeholder="morningPulse（可选）" />
             </Form.Item>
           </div>
           <Form.Item name="enabled" label="自动采集（每天一次）" valuePropName="checked">
