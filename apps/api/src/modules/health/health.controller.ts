@@ -11,6 +11,7 @@ const UpsertDto = z.object({
   sleepMinutes: z.number().int().min(0).max(1440).nullish(),
   sleepWindow: z.string().max(40).nullish(),
   deepSleepPct: z.number().int().min(0).max(100).nullish(),
+  morningPulse: z.number().int().min(30).max(250).nullish(),
 });
 
 const SourceDto = z.object({
@@ -19,6 +20,7 @@ const SourceDto = z.object({
   exercisePath: z.string().max(80).nullish(),
   sleepPath: z.string().max(80).nullish(),
   deepSleepPath: z.string().max(80).nullish(),
+  morningPulsePath: z.string().max(80).nullish(),
   enabled: z.boolean().optional(),
 });
 

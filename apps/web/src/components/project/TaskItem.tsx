@@ -19,6 +19,7 @@ export function TaskItem({
   onToggleDone,
   onEdit,
   onDelete,
+  onSkip,
   onStage,
   onAddSubtask,
   showProject = false,
@@ -37,6 +38,8 @@ export function TaskItem({
   onToggleDone?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
+  /** 跳过循环任务本次执行 */
+  onSkip?: () => void;
   /** 切换阶段（仅未完成任务显示） */
   onStage?: (stage: TaskStage) => void;
   onAddSubtask?: () => void;
@@ -45,6 +48,7 @@ export function TaskItem({
   onOpenProject?: () => void;
 }) {
   const done = Boolean(task.doneAt);
+  const recurring = Boolean(task.recurrence);
   const hasSubs = (task.subTotal ?? 0) > 0;
   const today = localDay();
   const overdue = !done && !!task.dueDay && task.dueDay < today;
@@ -60,7 +64,12 @@ export function TaskItem({
       >
         {hasSubs ? (expanded ? "▾" : "▸") : "+"}
       </button>
-      <Check checked={done} onChange={() => onToggleDone?.()} label={task.title} />
+      <Check
+        checked={done}
+        disabled={done && recurring}
+        onChange={() => onToggleDone?.()}
+        label={recurring && !done ? `完成本次：${task.title}` : task.title}
+      />
       <div className="trow-main">
         <div className="trow-line">
           <span className="row-title">{task.title}</span>
@@ -68,6 +77,7 @@ export function TaskItem({
         </div>
         <div className="trow-meta">
           <Priority level={task.priority} />
+          {recurring && <Chip tone="blue">{task.recurrenceLabel ?? "循环"}</Chip>}
           {hasSubs && (
             <span className="trow-subp" title={`子任务 ${task.subDone}/${task.subTotal}`}>
               {task.subDone}/{task.subTotal}
@@ -91,7 +101,7 @@ export function TaskItem({
           {task.tag && <Chip>{task.tag}</Chip>}
           {task.dueDay && (
             <span className={overdue ? "is-over" : undefined} style={overdue ? { color: "var(--orange)" } : undefined}>
-              {overdue ? "逾期 " : "截止 "}
+              {recurring ? (done ? "最后 " : overdue ? "逾期 " : "下次 ") : overdue ? "逾期 " : "截止 "}
               {task.dueDay.slice(5)}
             </span>
           )}
@@ -99,6 +109,11 @@ export function TaskItem({
       </div>
       {(onStage || onEdit || onDelete || onAddSubtask) && (
         <div className="trow-actions">
+          {recurring && !done && onSkip && (
+            <Button size="sm" onClick={onSkip} title="跳过本次，不记为完成">
+              跳过
+            </Button>
+          )}
           {!done && onStage && (
             task.stage === "doing" ? (
               <Button size="sm" onClick={() => onStage("todo")} title="移回待办">

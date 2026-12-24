@@ -12,6 +12,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "test": "node scripts/with-test-instance.mjs test-functional.mjs",
+    "test:recurrence": "node scripts/with-test-instance.mjs test-recurrence.mjs",
     "test:monitors": "node scripts/with-test-instance.mjs test-builtin-monitors.mjs",
     "test:perf": "node scripts/with-test-instance.mjs test-performance.mjs",
     "test:stress": "node scripts/with-test-instance.mjs test-stress.mjs",

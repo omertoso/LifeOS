@@ -11,6 +11,7 @@ export interface HealthUpsert {
   sleepMinutes?: number | null;
   sleepWindow?: string | null;
   deepSleepPct?: number | null;
+  morningPulse?: number | null;
   source?: string | null;
 }
 
@@ -43,6 +44,7 @@ export class HealthService {
       ...(dto.sleepMinutes !== undefined ? { sleepMinutes: dto.sleepMinutes } : {}),
       ...(dto.sleepWindow !== undefined ? { sleepWindow: dto.sleepWindow } : {}),
       ...(dto.deepSleepPct !== undefined ? { deepSleepPct: dto.deepSleepPct } : {}),
+      ...(dto.morningPulse !== undefined ? { morningPulse: dto.morningPulse } : {}),
       ...(dto.source !== undefined && dto.source !== null ? { source: dto.source } : {}),
     };
     const row = await this.db.healthLog.upsert({
@@ -73,6 +75,7 @@ export class HealthService {
     exercisePath?: string | null;
     sleepPath?: string | null;
     deepSleepPath?: string | null;
+    morningPulsePath?: string | null;
     enabled?: boolean;
   }) {
     const current = await this.source();
@@ -118,14 +121,16 @@ export class HealthService {
     const exerciseMinutes = num(src.exercisePath);
     const sleepMinutes = num(src.sleepPath);
     const deepSleepPct = num(src.deepSleepPath);
+    const morningPulse = num(src.morningPulsePath);
     const patch: HealthUpsert = {
       ...(weightKg != null ? { weightKg } : {}),
       ...(exerciseMinutes != null ? { exerciseMinutes } : {}),
       ...(sleepMinutes != null ? { sleepMinutes } : {}),
       ...(deepSleepPct != null ? { deepSleepPct } : {}),
+      ...(morningPulse != null ? { morningPulse } : {}),
     };
     const written = Object.keys(patch).length;
-    if (written === 0) throw new Error("四个取值路径都没有取到数字");
+    if (written === 0) throw new Error("五个取值路径都没有取到数字");
 
     const today = new Date();
     const y = today.getFullYear();

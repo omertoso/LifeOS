@@ -3,7 +3,7 @@ import type { FormInstance } from "antd";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 import { api } from "../../lib/api";
-import type { Task, TaskStage } from "../../lib/types";
+import type { Task, TaskSettleResult, TaskStage } from "../../lib/types";
 
 /** 任务增删改后要一起刷新的查询（任务列表、今日概览、项目进度、里程碑进度） */
 export const TASK_INVALIDATE_KEYS = ["tasks", "tasks-calendar", "overview", "projects", "project-detail", "project-tasks"];
@@ -37,9 +37,25 @@ export function useTaskMutations(onError?: (e: Error) => void) {
     onError?.(e);
   };
 
+  const announceSettle = (res: TaskSettleResult) => {
+    if (!res.recurring) return;
+    const what = res.status === "skipped" ? "已跳过本次" : "已完成本次";
+    if (res.ended) void message.success(`${what}，循环已结束`);
+    else if (res.nextDueDay) void message.success(`${what}，下次 ${res.nextDueDay.slice(5)}`);
+  };
+  const onSettle = (res: TaskSettleResult) => {
+    refresh();
+    announceSettle(res);
+  };
+
   const toggle = useMutation({
-    mutationFn: (id: number) => api.post<{ id: number; doneAt: string | null }>(`/tasks/${id}/toggle`),
-    onSuccess: refresh,
+    mutationFn: (id: number) => api.post<TaskSettleResult>(`/tasks/${id}/toggle`),
+    onSuccess: onSettle,
+    onError: fail,
+  });
+  const skip = useMutation({
+    mutationFn: (id: number) => api.post<TaskSettleResult>(`/tasks/${id}/skip`),
+    onSuccess: onSettle,
     onError: fail,
   });
   const setStage = useMutation({
@@ -63,7 +79,7 @@ export function useTaskMutations(onError?: (e: Error) => void) {
     onError: fail,
   });
 
-  return { toggle, setStage, remove, addSubtask, refresh };
+  return { toggle, skip, setStage, remove, addSubtask, refresh };
 }
 
 /** 记住某个选择的偏好（看板 / 列表视图），存不进去就退回默认值 */

@@ -9,13 +9,34 @@ export interface ProjectRef {
 /** 任务阶段：doneAt 为空时才有意义（已完成的任务不看 stage） */
 export type TaskStage = "todo" | "doing";
 
+/** 循环规则（与 @lifeos/shared RecurrenceRule 一致） */
+export interface TaskRecurrence {
+  freq: "daily" | "weekly" | "monthly";
+  /** ISO 星期：1=周一 … 7=周日 */
+  weekdays: number[];
+  monthDay?: number | null;
+  startDay: string;
+  endDay?: string | null;
+}
+
+export interface TaskOccurrence {
+  day: string;
+  status: "done" | "skipped";
+  actedAt: string;
+}
+
 export interface Task {
   id: number;
   title: string;
   notes?: string | null;
   priority: "low" | "normal" | "high";
   tag?: string | null;
+  /** 普通任务 = 截止日；循环任务 = 下一次执行日 */
   dueDay?: string | null;
+  recurrence?: TaskRecurrence | null;
+  recurrenceLabel?: string | null;
+  /** 仅 GET /tasks/:id 返回：完成 / 跳过历史 */
+  occurrences?: TaskOccurrence[];
   projectId?: number | null;
   /** 挂了上级任务时，项目与里程碑继承自父任务 */
   project?: (ProjectRef & { status?: ProjectStatus }) | null;
@@ -33,13 +54,31 @@ export interface Task {
   updatedAt: string;
 }
 
+/** 日历上的任务：循环任务每次执行是一个虚拟项，id 仍指向系列 */
+export type CalendarOccurrenceStatus = "done" | "skipped" | "missed" | "planned";
+
+export interface CalendarTask extends Task {
+  occurrenceDay?: string;
+  occurrenceStatus?: CalendarOccurrenceStatus;
+}
+
 /** GET /tasks/calendar 响应：本月铺历任务 + 未完成的逾期任务 */
 export interface TaskCalendar {
   month: string;
   today: string;
   bounds: { start: string; end: string };
-  tasks: Task[];
+  tasks: CalendarTask[];
   overdueOpen: Task[];
+}
+
+/** /tasks/:id/toggle 与 /tasks/:id/skip 的返回 */
+export interface TaskSettleResult {
+  id: number;
+  doneAt: string | null;
+  recurring?: boolean;
+  nextDueDay?: string | null;
+  ended?: boolean;
+  status?: "done" | "skipped";
 }
 
 /** 健康记录：一天一行（weightKg 由后端从 weightGrams 换算） */
@@ -53,6 +92,7 @@ export interface HealthLog {
   sleepMinutes?: number | null;
   sleepWindow?: string | null;
   deepSleepPct?: number | null;
+  morningPulse?: number | null;
   source?: string;
   updatedAt?: string;
 }
@@ -65,6 +105,7 @@ export interface HealthSource {
   exercisePath?: string | null;
   sleepPath?: string | null;
   deepSleepPath?: string | null;
+  morningPulsePath?: string | null;
   enabled: boolean;
   lastFetchedAt?: string | null;
   lastError?: string | null;
@@ -204,6 +245,7 @@ export interface OverviewToday {
       exerciseMinutes?: number | null;
       exerciseKind?: string | null;
       sleepMinutes?: number | null;
+      morningPulse?: number | null;
     } | null;
     weekExerciseMinutes: number;
     weekExerciseGoal: number;

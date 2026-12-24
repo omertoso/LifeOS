@@ -7,7 +7,7 @@ import { localDay } from "@lifeos/shared";
 import { api } from "../lib/api";
 import { money } from "../lib/format";
 import { BOARD_COLUMNS, buildTaskTree, columnOf, sortTasks, type BoardColumn } from "../lib/task-tree";
-import type { LedgerEntry, Milestone, ProjectDetail as ProjectDetailData, ProjectStatus, Task } from "../lib/types";
+import type { LedgerEntry, Milestone, ProjectDetail as ProjectDetailData, ProjectStatus, Task, TaskSettleResult } from "../lib/types";
 import { Bar, Button, Check, Chip, EmptyState, PageSkeleton, Panel, Priority, Row, Segmented } from "../components/ui";
 import { PageHead } from "../components/layout/PageHead";
 import { TaskFormModal, type TaskFormDefaults } from "../components/project/TaskFormModal";
@@ -80,6 +80,7 @@ export function ProjectDetailPage() {
     onStage: (t, stage) => mut.setStage.mutate({ id: t.id, stage }),
     onEdit: (t) => setTaskModal({ open: true, editing: t }),
     onDelete: (t) => mut.remove.mutate(t.id),
+    onSkip: (t) => mut.skip.mutate(t.id),
     onAddSubtask: (parent, title) => mut.addSubtask.mutate({ parentId: parent.id, title }),
   };
 
@@ -117,6 +118,22 @@ export function ProjectDetailPage() {
   const moveTask = async (task: Task, to: BoardColumn) => {
     const from = columnOf(task);
     if (from === to) return;
+    // 循环任务拖到"已完成"= 完成本次并推出下一次，不进入已完成列
+    if (task.recurrence && to === "done") {
+      try {
+        const res = await api.post<TaskSettleResult>(`/tasks/${task.id}/toggle`);
+        invalidateAll();
+        const what = res.ended ? "已完成本次，循环已结束" : `已完成本次${res.nextDueDay ? `，下次 ${res.nextDueDay.slice(5)}` : ""}`;
+        void message.success(what);
+      } catch (e) {
+        fail(e as Error);
+      }
+      return;
+    }
+    if (task.recurrence && from === "done") {
+      void message.info("循环任务已结束，可在任务编辑里调整重复设置");
+      return;
+    }
     const key = ["project-detail", projectId];
     const prev = qc.getQueryData<ProjectDetailData>(key);
     const paint = (t: Task): Task =>

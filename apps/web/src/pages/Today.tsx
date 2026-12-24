@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { localDay } from "@lifeos/shared";
 import { api } from "../lib/api";
 import { yuan } from "../lib/format";
-import type { Goal, OverviewToday } from "../lib/types";
+import type { Goal, OverviewToday, TaskSettleResult } from "../lib/types";
 import {
   Bar,
   Check,
@@ -83,8 +83,17 @@ export function TodayPage() {
   });
 
   const toggleTask = useMutation({
-    mutationFn: (id: number) => api.post(`/tasks/${id}/toggle`),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["overview"] }),
+    mutationFn: (id: number) => api.post<TaskSettleResult>(`/tasks/${id}/toggle`),
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: ["overview"] });
+      void qc.invalidateQueries({ queryKey: ["tasks"] });
+      void qc.invalidateQueries({ queryKey: ["tasks-calendar"] });
+      if (res.recurring) {
+        if (res.ended) void message.success("已完成本次，循环已结束");
+        else if (res.nextDueDay) void message.success(`已完成本次，下次 ${res.nextDueDay.slice(5)}`);
+      }
+    },
+    onError: (e: Error) => void message.error(e.message),
   });
   const toggleHabit = useMutation({
     mutationFn: (id: number) => api.post(`/habits/${id}/checks`),
@@ -230,14 +239,19 @@ export function TodayPage() {
                         right={
                           <span className="row-fields">
                             <Priority level={t.priority} />
+                            {t.recurrence && <Chip tone="blue">{t.recurrenceLabel ?? "循环"}</Chip>}
                             {t.tag && <Chip>{t.tag}</Chip>}
                             {t.dueDay && <span style={{ color: t.dueDay < today ? "var(--orange)" : "var(--text-3)" }}>
-                              {t.dueDay < today ? "逾期 " : ""}{t.dueDay.slice(5)}
+                              {t.recurrence ? (t.dueDay < today ? "逾期 " : "下次 ") : t.dueDay < today ? "逾期 " : ""}{t.dueDay.slice(5)}
                             </span>}
                           </span>
                         }
                       >
-                        <Check checked={Boolean(t.doneAt)} onChange={() => toggleTask.mutate(t.id)} label={t.title} />
+                        <Check
+                          checked={Boolean(t.doneAt)}
+                          onChange={() => toggleTask.mutate(t.id)}
+                          label={t.recurrence ? `完成本次：${t.title}` : t.title}
+                        />
                       </Row>
                     ))}
                   </section>
@@ -469,6 +483,10 @@ export function TodayPage() {
               <Field
                 label="睡眠"
                 value={data.health.today?.sleepMinutes != null ? `${(data.health.today.sleepMinutes / 60).toFixed(1)} h` : "—"}
+              />
+              <Field
+                label="晨脉"
+                value={data.health.today?.morningPulse != null ? `${data.health.today.morningPulse} 次/分` : "—"}
               />
             </Fields>
             <div style={{ padding: "12px 14px" }}>

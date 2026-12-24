@@ -79,6 +79,7 @@ export function TasksPage() {
     onStage: (t, stage) => mut.setStage.mutate({ id: t.id, stage }),
     onEdit: (t) => setModal({ open: true, editing: t }),
     onDelete: (t) => mut.remove.mutate(t.id),
+    onSkip: (t) => mut.skip.mutate(t.id),
     onAddSubtask: (parent, title) => mut.addSubtask.mutate({ parentId: parent.id, title }),
     onOpenProject: (t) => t.projectId && navigate(`/projects/${t.projectId}`),
   };

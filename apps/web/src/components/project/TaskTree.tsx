@@ -9,6 +9,8 @@ export interface TaskTreeHandlers {
   onStage: (task: Task, stage: TaskStage) => void;
   onEdit: (task: Task) => void;
   onDelete: (task: Task) => void;
+  /** 循环任务：跳过本次执行 */
+  onSkip?: (task: Task) => void;
   onAddSubtask: (parent: Task, title: string) => void;
   onOpenProject?: (task: Task) => void;
 }
@@ -80,6 +82,7 @@ export function TaskTree({
             onStage={(stage) => handlers.onStage(task, stage)}
             onEdit={() => handlers.onEdit(task)}
             onDelete={() => handlers.onDelete(task)}
+            onSkip={handlers.onSkip ? () => handlers.onSkip?.(task) : undefined}
             onAddSubtask={() => (isAdding ? closeAdd() : openAdd(task.id))}
             showProject={showProject && showChips}
             showMilestone={showMilestone && showChips}

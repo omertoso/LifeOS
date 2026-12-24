@@ -2,11 +2,11 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, AutoComplete, DatePicker, Form, Input, Modal, Popconfirm, Segmented, Select } from "antd";
 import { DeleteOutlined, LeftOutlined, PlusOutlined, RightOutlined } from "@ant-design/icons";
-import { TASK_PRIORITIES, TASK_PRIORITY_LABEL } from "@lifeos/shared";
+import { TASK_PRIORITIES, TASK_PRIORITY_LABEL, weekdayLabel } from "@lifeos/shared";
 import dayjs from "dayjs";
 import { api } from "../lib/api";
 import { todayStr } from "../lib/format";
-import type { Task, TaskCalendar } from "../lib/types";
+import type { CalendarTask, Task, TaskCalendar, TaskSettleResult } from "../lib/types";
 import { Button, Check, Chip, Loading, Notice } from "../components/ui";
 import { PageHead } from "../components/layout/PageHead";
 
@@ -47,7 +47,7 @@ export function CalendarPage() {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const [month, setMonth] = useState(() => dayjs().startOf("month"));
-  const [dragTask, setDragTask] = useState<Task | null>(null);
+  const [dragTask, setDragTask] = useState<CalendarTask | null>(null);
   const [dropHint, setDropHint] = useState<string | null>(null);
   const [editing, setEditing] = useState<Task | null>(null);
   const [quickDay, setQuickDay] = useState<string | null>(null);
@@ -65,11 +65,18 @@ export function CalendarPage() {
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ["tasks-calendar"] });
     void qc.invalidateQueries({ queryKey: ["tasks"] });
+    void qc.invalidateQueries({ queryKey: ["task"] });
     void qc.invalidateQueries({ queryKey: ["overview"] });
   };
 
+  const detail = useQuery({
+    queryKey: ["task", editing?.id],
+    queryFn: () => api.get<Task>(`/tasks/${editing?.id}`),
+    enabled: editing?.recurrence != null,
+  });
+
   const updateTask = useMutation({
-    mutationFn: ({ id, body }: { id: number; body: TaskDto }) => api.patch<Task>(`/tasks/${id}`, body),
+    mutationFn: ({ id, body }: { id: number; body: TaskDto & { recurrence?: null } }) => api.patch<Task>(`/tasks/${id}`, body),
     onSuccess: invalidate,
     onError: (e: Error) => void message.error(e.message),
   });
@@ -82,9 +89,27 @@ export function CalendarPage() {
     },
     onError: (e: Error) => void message.error(e.message),
   });
+  const announceSettle = (res: TaskSettleResult) => {
+    if (!res.recurring) return;
+    const what = res.status === "skipped" ? "已跳过本次" : "已完成本次";
+    if (res.ended) void message.success(`${what}，循环已结束`);
+    else if (res.nextDueDay) void message.success(`${what}，下次 ${res.nextDueDay.slice(5)}`);
+  };
   const toggleTask = useMutation({
-    mutationFn: (id: number) => api.post(`/tasks/${id}/toggle`),
-    onSuccess: invalidate,
+    mutationFn: (id: number) => api.post<TaskSettleResult>(`/tasks/${id}/toggle`),
+    onSuccess: (res) => {
+      invalidate();
+      announceSettle(res);
+    },
+    onError: (e: Error) => void message.error(e.message),
+  });
+  const skipTask = useMutation({
+    mutationFn: (id: number) => api.post<TaskSettleResult>(`/tasks/${id}/skip`),
+    onSuccess: (res) => {
+      invalidate();
+      announceSettle(res);
+    },
+    onError: (e: Error) => void message.error(e.message),
   });
   const removeTask = useMutation({
     mutationFn: (id: number) => api.del(`/tasks/${id}`),
@@ -103,7 +128,7 @@ export function CalendarPage() {
   });
 
   const byDay = useMemo(() => {
-    const map = new Map<string, Task[]>();
+    const map = new Map<string, CalendarTask[]>();
     for (const t of calendar.data?.tasks ?? []) {
       if (!t.dueDay) continue;
       const list = map.get(t.dueDay) ?? [];
@@ -127,14 +152,24 @@ export function CalendarPage() {
     createTask.mutate({ title, priority: values.priority, tag: values.tag || undefined, dueDay: quickDay });
   };
 
-  const openEditor = (task: Task) => {
-    setEditing(task);
+  const openEditor = async (task: CalendarTask) => {
+    let full: Task = task;
+    // 日历上的循环项是某一次虚拟执行；详情 / 编辑要回到系列本身
+    if (task.occurrenceDay) {
+      try {
+        full = await api.get<Task>(`/tasks/${task.id}`);
+      } catch (e) {
+        void message.error((e as Error).message);
+        return;
+      }
+    }
+    setEditing(full);
     form.setFieldsValue({
-      title: task.title,
-      notes: task.notes ?? undefined,
-      priority: task.priority,
-      tag: task.tag ?? undefined,
-      dueDay: task.dueDay ? dayjs(task.dueDay) : null,
+      title: full.title,
+      notes: full.notes ?? undefined,
+      priority: full.priority,
+      tag: full.tag ?? undefined,
+      dueDay: !full.recurrence && full.dueDay ? dayjs(full.dueDay) : null,
     });
   };
 
@@ -148,19 +183,20 @@ export function CalendarPage() {
         notes: values.notes || undefined,
         priority: values.priority,
         tag: values.tag || undefined,
-        dueDay: values.dueDay ? (values.dueDay as dayjs.Dayjs).format("YYYY-MM-DD") : null,
+        ...(editing.recurrence ? {} : { dueDay: values.dueDay ? (values.dueDay as dayjs.Dayjs).format("YYYY-MM-DD") : null }),
       },
     });
   };
 
   const overdue = calendar.data?.overdueOpen ?? [];
+  const viewing = detail.data ?? editing;
 
   return (
     <div>
       <PageHead
         eyebrow="CALENDAR"
         title="任务日历"
-        desc="任务按截止日铺在月历上，哪天堆多了一眼可见；拖到别的日期即改期"
+        desc="普通任务按截止日铺在月历上，拖到别的日期即改期；循环任务按规律自动展开，点击管理本次"
         actions={<Button variant="ghost" onClick={() => setMonth(dayjs().startOf("month"))}>回到本月</Button>}
       />
 
@@ -233,13 +269,13 @@ export function CalendarPage() {
                 <div
                   key={day}
                   onDragOver={(e) => {
-                    if (!dragTask) return;
+                    if (!dragTask || dragTask.recurrence) return;
                     e.preventDefault();
                     setDropHint(day);
                   }}
                   onDragLeave={() => setDropHint((cur) => (cur === day ? null : cur))}
                   onDrop={() => {
-                    if (dragTask && dragTask.dueDay !== day) {
+                    if (dragTask && !dragTask.recurrence && dragTask.dueDay !== day) {
                       updateTask.mutate({ id: dragTask.id, body: { dueDay: day, title: dragTask.title } });
                       void message.success(`「${dragTask.title}」已改期到 ${d.format("M月D日")}`);
                     }
@@ -299,19 +335,28 @@ export function CalendarPage() {
 
                   <div style={{ marginTop: 5, display: "flex", flexDirection: "column", gap: 3 }}>
                     {items.slice(0, 3).map((t) => {
-                      const done = Boolean(t.doneAt);
-                      const isOverdue = !done && t.dueDay != null && t.dueDay < today;
+                      const recurring = Boolean(t.recurrence);
+                      const occ = t.occurrenceStatus;
+                      const done = occ ? occ === "done" : Boolean(t.doneAt);
+                      const skipped = occ === "skipped";
+                      const missed = occ === "missed";
+                      const isOverdue = !done && !recurring && t.dueDay != null && t.dueDay < today;
+                      const warn = isOverdue || missed;
                       return (
                         <div
-                          key={t.id}
-                          draggable={!done}
-                          onDragStart={() => setDragTask(t)}
+                          key={`${t.id}:${t.occurrenceDay ?? "task"}`}
+                          draggable={!done && !recurring}
+                          onDragStart={() => {
+                            if (!t.recurrence) setDragTask(t);
+                          }}
                           onDragEnd={() => {
                             setDragTask(null);
                             setDropHint(null);
                           }}
-                          onClick={() => openEditor(t)}
-                          title={t.title}
+                          onClick={() => void openEditor(t)}
+                          title={`${recurring ? `${t.recurrenceLabel ?? "循环"} · ` : ""}${t.title}${
+                            skipped ? "（已跳过）" : missed ? "（未完成）" : ""
+                          }`}
                           style={{
                             padding: "2px 5px",
                             fontSize: "var(--fs-xs)",
@@ -320,14 +365,15 @@ export function CalendarPage() {
                             whiteSpace: "nowrap",
                             overflow: "hidden",
                             textOverflow: "ellipsis",
-                            color: done ? "var(--text-4)" : isOverdue ? "var(--orange)" : "var(--text-2)",
+                            color: done || skipped ? "var(--text-4)" : warn ? "var(--orange)" : "var(--text-2)",
                             textDecoration: done ? "line-through" : "none",
-                            background: done ? "transparent" : isOverdue ? "var(--orange-bg)" : "var(--surface-2)",
-                            borderLeft: `2px solid ${done ? "var(--line-2)" : PRI_SHAPE[t.priority]}`,
-                            opacity: dragTask?.id === t.id ? 0.5 : 1,
+                            background: done || skipped ? "transparent" : warn ? "var(--orange-bg)" : "var(--surface-2)",
+                            borderLeft: `2px solid ${done || skipped ? "var(--line-2)" : recurring ? "var(--blue)" : PRI_SHAPE[t.priority]}`,
+                            opacity: dragTask?.id === t.id ? 0.5 : skipped ? 0.65 : 1,
                             transition: "background var(--t-fast) var(--ease)",
                           }}
                         >
+                          {recurring ? "↻ " : ""}
                           {t.title}
                         </div>
                       );
@@ -358,7 +404,7 @@ export function CalendarPage() {
       </section>
 
       <div className="mono" style={{ marginTop: 10, fontSize: "var(--fs-xs)", color: "var(--text-4)" }}>
-        拖动任务条到其他日期 = 改期 · 点击任务条 = 详情与备注 · 悬停某天点 + = 在这天加一条
+        拖动普通任务条到其他日期 = 改期 · 循环任务显示 ↻，按重复规则展开且不可拖动 · 点击任务条 = 详情 / 完成 / 跳过
       </div>
 
       {/* 当天快速加任务 */}
@@ -419,18 +465,79 @@ export function CalendarPage() {
       >
         {editing && (
           <>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
-              <Check checked={Boolean(editing.doneAt)} onChange={() => toggleTask.mutate(editing.id)} label="标记完成" />
-              <span style={{ fontSize: "var(--fs-base)", color: "var(--text-2)" }}>
-                {editing.doneAt ? "已完成" : "标记完成"}
-              </span>
-              {editing.doneAt && (
-                <span className="mono" style={{ fontSize: "var(--fs-xs)", color: "var(--text-3)" }}>
-                  完成于 {dayjs(editing.doneAt).format("M月D日 HH:mm")}
+            {editing.recurrence ? (
+              <div
+                style={{
+                  marginBottom: 14,
+                  padding: "10px 12px",
+                  border: "1px solid var(--line)",
+                  borderRadius: 8,
+                  background: "var(--bg-2)",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <Chip tone="blue">{editing.recurrenceLabel ?? "循环"}</Chip>
+                  {viewing?.doneAt ? (
+                    <span style={{ fontSize: "var(--fs-xs)", color: "var(--text-3)" }}>系列已结束</span>
+                  ) : (
+                    <span style={{ fontSize: "var(--fs-xs)", color: "var(--text-3)" }}>
+                      下一次 {viewing?.dueDay ?? editing.dueDay}
+                      {viewing?.dueDay ? `（${weekdayLabel(viewing.dueDay)}）` : ""}
+                    </span>
+                  )}
+                  {editing.project && <Chip tone="blue">{editing.project.name}</Chip>}
+                  {!viewing?.doneAt && (
+                    <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={skipTask.isPending}
+                        onClick={() => skipTask.mutate(editing.id)}
+                      >
+                        跳过本次
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={toggleTask.isPending}
+                        onClick={() => toggleTask.mutate(editing.id)}
+                      >
+                        完成本次
+                      </Button>
+                    </span>
+                  )}
+                </div>
+                {(viewing?.occurrences?.length ?? 0) > 0 && (
+                  <div style={{ marginTop: 8, borderTop: "1px dashed var(--line)", paddingTop: 8 }}>
+                    <div className="label-caps" style={{ marginBottom: 4 }}>历史记录</div>
+                    <div style={{ maxHeight: 96, overflowY: "auto", display: "flex", flexDirection: "column", gap: 2 }}>
+                      {viewing?.occurrences?.map((o) => (
+                        <div key={o.day} className="mono" style={{ display: "flex", gap: 8, fontSize: "var(--fs-xs)", color: "var(--text-3)" }}>
+                          <span>{o.day}</span>
+                          <span style={{ color: o.status === "done" ? "var(--green)" : "var(--text-4)" }}>
+                            {o.status === "done" ? "已完成" : "已跳过"}
+                          </span>
+                          <span>{dayjs(o.actedAt).format("MM-DD HH:mm")} 记录</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+                <Check checked={Boolean(editing.doneAt)} onChange={() => toggleTask.mutate(editing.id)} label="标记完成" />
+                <span style={{ fontSize: "var(--fs-base)", color: "var(--text-2)" }}>
+                  {editing.doneAt ? "已完成" : "标记完成"}
                 </span>
-              )}
-              {editing.project && <Chip tone="blue">{editing.project.name}</Chip>}
-            </div>
+                {editing.doneAt && (
+                  <span className="mono" style={{ fontSize: "var(--fs-xs)", color: "var(--text-3)" }}>
+                    完成于 {dayjs(editing.doneAt).format("M月D日 HH:mm")}
+                  </span>
+                )}
+                {editing.project && <Chip tone="blue">{editing.project.name}</Chip>}
+              </div>
+            )}
             <Form form={form} layout="vertical">
               <Form.Item name="title" label="标题" rules={[{ required: true, message: "标题不能为空" }]}>
                 <Input maxLength={200} />
@@ -442,9 +549,15 @@ export function CalendarPage() {
                 <Form.Item name="tag" label="标签">
                   <AutoComplete options={tagOptions} placeholder="可选" maxLength={20} />
                 </Form.Item>
-                <Form.Item name="dueDay" label="截止日">
-                  <DatePicker style={{ width: "100%" }} allowClear />
-                </Form.Item>
+                {editing.recurrence ? (
+                  <Form.Item label="下一次执行日" tooltip="由重复规则决定；可在任务列表中修改重复设置">
+                    <Input value={viewing?.doneAt ? "已结束" : (viewing?.dueDay ?? "")} disabled />
+                  </Form.Item>
+                ) : (
+                  <Form.Item name="dueDay" label="截止日">
+                    <DatePicker style={{ width: "100%" }} allowClear />
+                  </Form.Item>
+                )}
               </div>
               <Form.Item name="notes" label="备注">
                 <Input.TextArea rows={3} placeholder="补充细节（可选）" maxLength={2000} />

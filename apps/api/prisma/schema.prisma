@@ -29,6 +29,10 @@ model Task {
   parentId    Int? // 上级任务；为空即顶层任务
   parent      Task?      @relation("TaskTree", fields: [parentId], references: [id], onDelete: SetNull)
   subTasks    Task[]     @relation("TaskTree")
+  /// 循环规则（非空即循环任务）；dueDay 表示下一次执行日
+  recurrence  TaskRecurrence?
+  /// 已经完成 / 跳过的循环执行日（未来日期不落库）
+  occurrences TaskOccurrence[]
   /// 阶段：todo 待办 | doing 进行中。doneAt 非空即已完成，此时 stage 不再有意义
   stage       String     @default("todo")
   doneAt      DateTime?
@@ -40,6 +44,34 @@ model Task {
   @@index([projectId, doneAt])
   @@index([milestoneId])
   @@index([parentId])
+}
+
+/// 循环规则：每天 / 每周指定星期几 / 每月某日；结束日为空即永不结束。
+model TaskRecurrence {
+  id        Int      @id @default(autoincrement())
+  taskId    Int      @unique
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  freq      String // daily | weekly | monthly
+  weekdays  String? // 逗号分隔的 ISO 星期：1=周一 … 7=周日
+  monthDay  Int? // 1..31，遇短月取当月最后一天
+  startDay  String // YYYY-MM-DD，首次执行不早于这一天
+  endDay    String? // YYYY-MM-DD，含当天；为空即永不结束
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// 循环任务每次完成 / 跳过的记录；同一执行日只记一次。
+model TaskOccurrence {
+  id      Int      @id @default(autoincrement())
+  taskId  Int
+  task    Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  day     String // 计划执行日 YYYY-MM-DD
+  status  String // done | skipped
+  actedAt DateTime @default(now())
+
+  @@unique([taskId, day])
+  @@index([taskId, day(sort: Desc)])
+  @@index([actedAt])
 }
 
 /// 里程碑 —— 项目内的阶段/交付节点，任务可挂在它下面；进度 = 其下任务完成占比
@@ -257,6 +289,7 @@ model HealthLog {
   sleepMinutes    Int? // 昨晚睡眠时长（分钟）
   sleepWindow     String? // 作息区间展示用，如 "23:40–07:10"
   deepSleepPct    Int? // 深睡占比 0-100
+  morningPulse    Int? // 今日晨脉（次/分钟），起床后静息心率
   source          String   @default("manual") // manual | auto
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -272,6 +305,7 @@ model HealthSource {
   exercisePath  String?
   sleepPath     String?
   deepSleepPath String?
+  morningPulsePath String? // 晨脉路径（次/分钟）
   enabled       Boolean   @default(false)
   lastFetchedAt DateTime?
   lastError     String?

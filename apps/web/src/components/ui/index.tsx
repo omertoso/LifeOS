@@ -234,13 +234,14 @@ export function Row({
 }
 
 /* ───────── Checkbox ───────── */
-export function Check({ checked, onChange, label }: { checked: boolean; onChange: () => void; label?: string }) {
+export function Check({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: () => void; label?: string; disabled?: boolean }) {
   return (
     <button
       type="button"
       role="checkbox"
       aria-checked={checked}
       aria-label={label}
+      disabled={disabled}
       className={`cb ${checked ? "on" : ""}`}
       onClick={onChange}
     />

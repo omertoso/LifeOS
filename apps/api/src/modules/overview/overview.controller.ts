@@ -2,6 +2,7 @@ import { Controller, Get } from "@nestjs/common";
 import { HEALTH_GOALS, centsToYuan, dayDiff, daysToBirthday, firstDayOfMonth, localDay, localMonth } from "@lifeos/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 import { MonitorsService } from "../monitors/monitors.service";
+import { shapeTask } from "../tasks/task-view";
 
 /** 今日仪表盘：一次请求拿齐首页全部数据 */
 @Controller("overview")
@@ -18,16 +19,19 @@ export class OverviewController {
     const todayStart = new Date(`${today}T00:00:00`);
     const weekStart = mondayOf(today);
 
-    const [openTasksRaw, openCount, doneToday, overdueCount, habits, monthSums, todayEntries, latestDiary, activeGoals, monitorAlerts, monitorActive, expiringRenewals, inboxNotes, activeProjects, todayHealth, weekHealthSum] =
+    const [openTasksRaw, openCount, doneTodayTasks, doneTodayOccurrences, overdueCount, habits, monthSums, todayEntries, latestDiary, activeGoals, monitorAlerts, monitorActive, expiringRenewals, inboxNotes, activeProjects, todayHealth, weekHealthSum] =
       await Promise.all([
         this.db.task.findMany({
           where: { doneAt: null },
           // 今日面板按 今日 / 未来 / 待办 分组展示，取近期到期任务优先。
           orderBy: [{ dueDay: "asc" }, { createdAt: "desc" }],
+          include: { recurrence: true },
           take: 30,
         }),
         this.db.task.count({ where: { doneAt: null } }),
-        this.db.task.count({ where: { doneAt: { gte: todayStart } } }),
+        // 循环任务每次完成只记执行记录，不把整条任务标完成；结束的循环任务由执行记录计入
+        this.db.task.count({ where: { doneAt: { gte: todayStart }, recurrence: { is: null } } }),
+        this.db.taskOccurrence.count({ where: { status: "done", actedAt: { gte: todayStart } } }),
         this.db.task.count({ where: { doneAt: null, dueDay: { lt: today, not: null } } }),
         this.db.habit.findMany({
           where: { archived: false },
@@ -60,12 +64,14 @@ export class OverviewController {
 
     // priority 是字符串，SQLite 字典序不符合业务顺序，按秩排
     const RANK: Record<string, number> = { high: 0, normal: 1, low: 2 };
+    const doneToday = doneTodayTasks + doneTodayOccurrences;
     const openTasks = openTasksRaw
       .sort(
         (a, b) =>
           (RANK[a.priority] ?? 9) - (RANK[b.priority] ?? 9) || b.createdAt.getTime() - a.createdAt.getTime(),
       )
-      .slice(0, 8);
+      .slice(0, 8)
+      .map((t) => shapeTask({ ...t, project: null, milestone: null, parent: null, subTasks: [] }));
 
     const habitItems = habits.map((h) => ({
       id: h.id,
@@ -135,6 +141,7 @@ export class OverviewController {
               exerciseMinutes: todayHealth.exerciseMinutes,
               exerciseKind: todayHealth.exerciseKind,
               sleepMinutes: todayHealth.sleepMinutes,
+              morningPulse: todayHealth.morningPulse,
             }
           : null,
         weekExerciseMinutes: weekHealthSum._sum.exerciseMinutes ?? 0,
