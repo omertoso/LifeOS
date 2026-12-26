@@ -122,6 +122,8 @@
   overflow-y: auto;
   overflow-x: hidden;
   padding: 0 12px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
 }
 
 /* ══════════ 一级模块：可折叠 ══════════ */
@@ -188,20 +190,16 @@
 
 /* 二级页面：缩进 + 折叠展开动画 */
 .nav-mod-body {
-  overflow: hidden;
-  animation: nav-expand var(--t-base) var(--ease);
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--t-base) var(--ease-snap), opacity var(--t-fast) var(--ease);
 }
-@keyframes nav-expand {
-  0% {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-  }
+.nav-mod-items { overflow: hidden; min-height: 0; }
+.is-collapsed .nav-mod-body {
+  grid-template-rows: 0fr;
+  pointer-events: none;
+  opacity: 0;
 }
-
 .nav-item {
   display: flex;
   align-items: center;
@@ -377,7 +375,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 9px;
+  padding: 6px 10px;
   border: 1px solid var(--line-2);
   background: transparent;
   color: var(--text-2);
@@ -399,7 +397,7 @@
   transform: scale(0.96);
 }
 .topbar-theme-ic {
-  font-size: 11px;
+  font-size: 15px;
   line-height: 1;
 }
 
@@ -784,9 +782,6 @@
   .today-goal .row-actions {
     margin-left: auto;
   }
-  .tile-scroll {
-    max-height: none;
-  }
   .kpi-grid {
     gap: 8px;
   }
@@ -800,4 +795,17 @@
   .statusbar .sp {
     display: none;
   }
+}
+
+@media (max-width: 560px) {
+  .filter-bar.task-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .task-filters .seg-switch { grid-column: 1 / -1; }
+  .task-filters .seg-switch button { flex: 1; }
+  .task-filters .ant-select { min-width: 0 !important; width: 100% !important; }
+  .task-filters .ant-select:last-of-type { grid-column: 1 / -1; }
+  .task-filters > .mono { display: none; }
 }

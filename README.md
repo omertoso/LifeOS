@@ -1,6 +1,6 @@
 <a id="zh"></a>
 
-# LifeOS <sup>0.1.2</sup>
+# LifeOS <sup>0.1.3</sup>
 
 中文 · [English](#en)
 
@@ -25,7 +25,7 @@
 行动          任务 · 日历 · 习惯
 记录          记账 · 日记 · 健康 · 监控
 关系          联系人 · 线索
-成长          目标 · 周报月报
+成长          目标 · 英语阅读 · 周报月报
 沉淀          知识库 · 项目 · 到期提醒
 系统          数据备份
 ```
@@ -36,9 +36,25 @@
 
 记账可以按月导入、导出钱迹账单，同一笔按单号更新。监控可以手记，也可以每天自动采集美元汇率、上海黄金 Au99.99，以及 4TB 机械硬盘的整盘人民币。图标自己填。
 
+项目列表、项目工作区、任务、目标和到期提醒支持按创建时间或截止日期升降序排列。无截止日期的项目始终排在最后。任务与知识库还支持按更新时间排序。选择保存在当前浏览器，项目的已保存视图也会记住排序。
+
+### 日历排期
+
+月视图点空白处添加待办，点日期进入周视图。周视图可单击新建一小时，或上下拖选时间段，按 15 分钟对齐。工具栏里的「拖选」可以切换新建待办、新建日程、安排已有待办。拖动已有时间块可改期，拉下沿可调整时长。触屏设备先点「开启拖选」，平时可以滑动浏览。
+
+待办的时间段保存在截止日当天，与任务列表、项目和「今日」同步。点任务日期可回到对应周。没有指定时间的待办和跨天日程放在全天栏。升级时执行 `pnpm --filter @lifeos/api db:deploy` 和 `pnpm --filter @lifeos/api exec prisma generate` 后重新构建并重启服务。
+
+### 每日英语
+
+在「成长 → 英语阅读」试读，或点「订阅 RSS」填写公开的 HTTPS RSS / Atom 地址，也可选用 NASA 示例。单用户可以配置一个订阅源。按服务端本地时间，每天投递一篇到「今日」，服务重启后会补取当天的文章。源站没有新文章或请求失败时每小时重试。订阅只含摘要时可点原文查看全文。文章、书签、段落高亮、批注、生词和复习进度都保存在本地数据库，并随备份一起导出。
+
+点击单词可以听发音、记录释义并保存原句。发音依赖系统语音服务，点击「查英汉释义」会在新标签打开剑桥词典。记住的单词在 1、3、7、14、30 天后复习，忘记的词当天再练。
+
+订阅下载限 3 MB，默认要求公网 IPv4 和有效的 HTTPS 证书。仅在使用可信 TUN 代理、确认其将公网域名映射到 198.18.0.0/15 时，才为 API 设置 `LIFEOS_READING_FAKE_IP=1`。此选项不影响内网地址拦截及 TLS 证书校验。
+
 ## 跑起来
 
-需要 Node 20 以上和 pnpm。
+需要 Node 20 以上和 pnpm。已有安装升级前先备份数据库，安装依赖后执行 `pnpm --filter @lifeos/api exec prisma generate` 和 `pnpm --filter @lifeos/api db:deploy`，再重新构建启动。升级时跳过示例数据。
 
 ```bash
 pnpm install
@@ -82,7 +98,7 @@ packages/shared  日期、金额、两边共用的常量
 
 <a id="en"></a>
 
-# LifeOS <sup>0.1.2</sup>
+# LifeOS <sup>0.1.3</sup>
 
 [中文](#zh) · English
 
@@ -107,7 +123,7 @@ Today        what is still open
 Action       tasks · calendar · habits
 Record       ledger · diary · health · monitors
 Relations    contacts · leads
-Growth       goals · weekly and monthly reports
+Growth       goals · English reading · weekly and monthly reports
 Archive      notes · projects · renewals
 System       backup
 ```

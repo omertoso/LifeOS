@@ -31,6 +31,7 @@ export class GoalsController {
   list() {
     return this.db.goal.findMany({
       orderBy: [{ stage: "asc" }, { doneAt: "desc" }, { id: "desc" }],
+      include: { progressHistory: { orderBy: { createdAt: "desc" }, take: 5 } },
     });
   }
 
@@ -41,6 +42,7 @@ export class GoalsController {
 
   @Patch(":id")
   async update(@Param("id", ParseIntPipe) id: number, @Body(new ZodPipe(UpdateGoal)) dto: z.infer<typeof UpdateGoal>) {
+    const current = await this.db.goal.findUniqueOrThrow({ where: { id } });
     await this.db.goal.update({
       where: { id },
       data: {
@@ -50,6 +52,11 @@ export class GoalsController {
         ...(dto.stage && dto.stage !== "done" ? { doneAt: null } : {}),
       },
     });
+    if (dto.progressValue != null && dto.progressValue !== current.progressValue) {
+      await this.db.goalProgress.create({
+        data: { goalId: id, delta: dto.progressValue - current.progressValue, valueAfter: dto.progressValue, source: "manual" },
+      });
+    }
     return this.db.goal.findUniqueOrThrow({ where: { id } });
   }
 
@@ -62,19 +69,25 @@ export class GoalsController {
     const goal = await this.db.goal.findUniqueOrThrow({ where: { id } });
     const current = Math.max(0, Math.min(goal.targetValue, goal.progressValue + body.delta));
     const reached = current >= goal.targetValue;
-    await this.db.goal.update({
-      where: { id },
-      data: {
-        progressValue: current,
-        stage: reached ? "done" : "active",
-        doneAt: reached ? (goal.doneAt ?? new Date()) : null,
-      },
+    await this.db.$transaction(async (tx) => {
+      await tx.goal.update({
+        where: { id },
+        data: {
+          progressValue: current,
+          stage: reached ? "done" : "active",
+          doneAt: reached ? (goal.doneAt ?? new Date()) : null,
+        },
+      });
+      if (current !== goal.progressValue) {
+        await tx.goalProgress.create({ data: { goalId: id, delta: current - goal.progressValue, valueAfter: current } });
+      }
     });
     return this.db.goal.findUniqueOrThrow({ where: { id } });
   }
 
   @Delete(":id")
   async remove(@Param("id", ParseIntPipe) id: number) {
+    await this.db.entityLink.deleteMany({ where: { OR: [{ sourceType: "goal", sourceId: id }, { targetType: "goal", targetId: id }] } });
     await this.db.goal.delete({ where: { id } });
     return { ok: true };
   }

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 import { Link, useNavigate } from "react-router-dom";
 import { localDay } from "@lifeos/shared";
 import { api } from "../lib/api";
+import { timeLabel } from "../lib/calendar";
 import { yuan } from "../lib/format";
 import type { Goal, OverviewToday } from "../lib/types";
 import {
@@ -23,6 +24,9 @@ import {
   Sk,
   SkeletonPanel,
 } from "../components/ui";
+import { invalidateTaskQueries } from "../components/project/useTaskMutations";
+import { Horizon } from "../components/layout/Horizon";
+import { NAV_MODULES } from "../components/layout/nav-config";
 import { useStagger } from "../components/motion/Reveal";
 
 /** 两个 YYYY-MM-DD 之间的天数差（to - from） */
@@ -32,8 +36,7 @@ function dayDiff(from: string, to: string): number {
   return Math.round((b - a) / 86400_000);
 }
 
-function greeting(): string {
-  const h = new Date().getHours();
+function greeting(h: number): string {
   if (h < 5) return "夜深了";
   if (h < 11) return "早上好";
   if (h < 14) return "中午好";
@@ -43,9 +46,15 @@ function greeting(): string {
 
 const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
 
+const moduleIcons = new Map(NAV_MODULES.flatMap(group => group.items.map(item => [item.key, item.icon] as const)));
+
 /** 与任务月历一致，周一开头。按本地日历推算，跨月和夏令时都不按 24 小时累加。 */
 function TodayHeader({ children }: { children: React.ReactNode }) {
-  const now = new Date();
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const interval = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(interval);
+  }, []);
   const weekday = (now.getDay() + 6) % 7;
   return (
     <header className="page-head today-head">
@@ -53,23 +62,72 @@ function TodayHeader({ children }: { children: React.ReactNode }) {
         <div className="page-eyebrow">
           TODAY <time dateTime={localDay()}>{now.getMonth() + 1} 月 {now.getDate()} 日 · 周{WEEKDAYS[weekday]}</time>
         </div>
-        <h1 className="page-title">{greeting()}</h1>
+        <h1 className="page-title">{greeting(now.getHours())}</h1>
         <div className="page-verdict">{children}</div>
       </div>
-      <Link className="week-strip" to="/calendar" aria-label="打开任务日历" title="打开任务日历">
+      <Horizon hour={now.getHours()} />
+      <nav className="week-strip" aria-label="本周日历">
         {WEEKDAYS.map((label, index) => {
           const day = new Date(now);
           day.setDate(now.getDate() + index - weekday);
           return (
-            <span key={label} className="week-day" aria-current={index === weekday ? "date" : undefined}>
+            <Link key={label} className="week-day" to={`/calendar?view=week&date=${localDay(day)}`} title={`查看 ${day.getMonth() + 1} 月 ${day.getDate()} 日安排`} aria-current={index === weekday ? "date" : undefined}>
               {label}
               <b>{String(day.getDate()).padStart(2, "0")}</b>
-            </span>
+            </Link>
           );
         })}
-      </Link>
+      </nav>
     </header>
   );
+}
+
+function ReadingToday() {
+  const { data } = useQuery({
+    queryKey: ["reading", "today"],
+    queryFn: () => api.get<{ article: { title: string; readAt: string | null } | null; due: number;
+      plan: { enabled: boolean; hour: number; lastError: string | null } | null }>("/reading/today"),
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
+  if (!data) return <div className="panel reading-today"><Sk w="52%" h={16} /></div>;
+  const { article, due, plan } = data;
+  return (
+    <div className="panel reading-today">
+      <Link to="/reading">
+        {moduleIcons.get("/reading")}
+        <b>每日英语</b>
+        <span>{article ? (article.readAt ? "已读 · " : "") + article.title :
+          plan?.enabled ? plan.lastError || `每天 ${plan.hour}:00 推送一篇` : plan ? "订阅已暂停" : "试读或订阅文章"}</span>
+        <i aria-hidden="true" className="more-arrow">→</i>
+      </Link>
+      {due > 0 && <Link to="/reading?review=1">复习 {due} 词</Link>}
+    </div>
+  );
+}
+
+function TodayTaskCheck({ id, title }: { id: number; title: string }) {
+  const check = useRef<HTMLButtonElement>(null);
+  const qc = useQueryClient();
+  const { message } = App.useApp();
+  const complete = useMutation({
+    mutationFn: () => api.post(`/tasks/${id}/toggle`),
+    onSuccess: async () => {
+      const row = check.current?.closest(".row");
+      let exit: Animation | undefined;
+      if (row?.animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        exit = row.animate(
+          [{ opacity: 1, translate: "0 0" }, { opacity: .35, translate: "10px 0" }],
+          { duration: 190, easing: "ease-in", fill: "forwards" },
+        );
+        await exit.finished.catch(() => {});
+      }
+      await invalidateTaskQueries(qc);
+      exit?.cancel();
+    },
+    onError: (e: Error) => void message.error(e.message),
+  });
+  return <Check ref={check} checked={complete.isPending} busy={complete.isPending} onChange={() => complete.mutate()} label={title} />;
 }
 
 export function TodayPage() {
@@ -77,21 +135,22 @@ export function TodayPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["overview"],
     queryFn: () => api.get<OverviewToday>("/overview/today"),
   });
 
-  const toggleTask = useMutation({
-    mutationFn: (id: number) => api.post(`/tasks/${id}/toggle`),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["overview"] }),
-  });
   const toggleHabit = useMutation({
     mutationFn: (id: number) => api.post(`/habits/${id}/checks`),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["overview"] }),
+    onSuccess: () => Promise.all([
+      qc.invalidateQueries({ queryKey: ["overview"] }),
+      qc.invalidateQueries({ queryKey: ["habits"] }),
+    ]),
+    onError: (e: Error) => void message.error(e.message),
   });
 
   /** 目标行内 ±N 推进的草稿（按目标 id 存） */
+  const [showAllGoals, setShowAllGoals] = useState(false);
   const [goalDelta, setGoalDelta] = useState<Record<number, string>>({});
 
   // 目标推进：乐观更新。接口 2ms 就回，但先改本地缓存可以让进度条当场动起来。
@@ -113,7 +172,8 @@ export function TodayPage() {
       });
       return { prev };
     },
-    onError: (_e, _v, ctx) => {
+    onError: (e: Error, _v, ctx) => {
+      void message.error(e.message);
       if (ctx?.prev) qc.setQueryData(["overview"], ctx.prev);
     },
     onSuccess: (g: Goal) => {
@@ -128,6 +188,7 @@ export function TodayPage() {
   const taskList = useStagger<HTMLDivElement>();
   const habitList = useStagger<HTMLDivElement>();
 
+  if (error && !data) return <div className="panel panel-body-pad" role="alert">今日读取失败 · {error.message} <Button onClick={() => void refetch()}>重试</Button></div>;
   if (isLoading || !data) {
     return (
       <div>
@@ -196,19 +257,17 @@ export function TodayPage() {
   return (
     <div>
       <TodayHeader>
-        <span aria-live="polite">
-          {remaining > 0 ? <>还剩 <strong key={remaining}>{remaining}</strong> 件事</> : "待办已清空"}
-          ，今天已完成 <b>{data.tasks.doneToday}</b> 件。
-        </span>
+        <span aria-live="polite">待办 <strong key={remaining}>{remaining}</strong></span>
+        <span>今日完成 <b key={data.tasks.doneToday}>{data.tasks.doneToday}</b></span>
         {data.health.weekExerciseGoal > 0 && (
-          <span>{exerciseLeft > 0 ? `本周运动还差 ${exerciseLeft} 分钟。` : "本周运动已达标。"}</span>
+          <span>{exerciseLeft > 0 ? <>本周运动还差 <b>{exerciseLeft}</b> 分钟</> : "本周运动已达标"}</span>
         )}
       </TodayHeader>
 
-      <div className="cols">
+      <div className="cols today-board">
         <div className="col">
           <Panel
-            no="01"
+            icon={moduleIcons.get("/tasks")}
             className="today-tasks"
             title="今日待办"
             count={remaining > data.tasks.topOpen.length ? `显示 ${data.tasks.topOpen.length} / ${remaining}` : `${remaining} 项`}
@@ -220,13 +279,16 @@ export function TodayPage() {
             ) : (
               <div ref={taskList.ref} className={taskList.className}>
                 {taskBuckets.map((bucket) => bucket.tasks.length > 0 && (
-                  <section key={bucket.key} className="today-task-bucket">
+                  <section key={bucket.key} className="today-task-bucket" data-group={bucket.key}>
                     <div className="today-task-bucket__title">{bucket.title}<span>{bucket.tasks.length}</span></div>
                     {bucket.tasks.map((t) => (
                       <Row
                         key={t.id}
                         done={Boolean(t.doneAt)}
-                        title={t.title}
+                        title={<Link className="today-task-link" to={`/tasks?focusTask=${t.id}`}>{t.title}</Link>}
+                        sub={t.startMinute != null && t.dueDay ? (
+                          <Link className="task-calendar-link" to={`/calendar?view=week&date=${t.dueDay}`}>{timeLabel(t)} ↗</Link>
+                        ) : undefined}
                         right={
                           <span className="row-fields">
                             <Priority level={t.priority} />
@@ -237,7 +299,7 @@ export function TodayPage() {
                           </span>
                         }
                       >
-                        <Check checked={Boolean(t.doneAt)} onChange={() => toggleTask.mutate(t.id)} label={t.title} />
+                        <TodayTaskCheck id={t.id} title={t.title} />
                       </Row>
                     ))}
                   </section>
@@ -246,8 +308,10 @@ export function TodayPage() {
             )}
           </Panel>
 
+          <ReadingToday />
+
           <Panel
-            no="02"
+            icon={moduleIcons.get("/habits")}
             title="习惯打卡"
             count={`${habitDone} / ${data.habits.total}`}
             more="管理"
@@ -265,6 +329,7 @@ export function TodayPage() {
                       type="button"
                       className={`tile ${h.checkedToday ? "is-ok" : ""}`}
                       aria-pressed={h.checkedToday}
+                      disabled={toggleHabit.isPending && toggleHabit.variables === h.id}
                       onClick={() => toggleHabit.mutate(h.id)}
                     >
                       <span className="tile-top">
@@ -283,9 +348,10 @@ export function TodayPage() {
           </Panel>
 
           <Panel
-            no="03"
+            icon={moduleIcons.get("/goals")}
             title="目标进度"
-            count={data.goals.length > 4 ? `显示 4 / ${data.goals.length}` : `${data.goals.length} ACTIVE`}
+            extra={data.goals.length > 4 && <Button size="sm" onClick={() => setShowAllGoals(!showAllGoals)}>{showAllGoals ? "收起" : "展开"}</Button>}
+            count={!showAllGoals && data.goals.length > 4 ? `显示 4 / ${data.goals.length}` : `${data.goals.length} 个进行中`}
             more="全部"
             onMore={() => navigate("/goals")}
           >
@@ -293,7 +359,7 @@ export function TodayPage() {
               <EmptyState code="NO GOALS">还没有进行中的目标</EmptyState>
             ) : (
               <div>
-                {data.goals.slice(0, 4).map((g) => {
+                {(showAllGoals ? data.goals : data.goals.slice(0, 4)).map((g) => {
                   const draft = goalDelta[g.id];
                   const delta = Number(draft);
                   return (
@@ -302,7 +368,8 @@ export function TodayPage() {
                         <span className="row-title">
                           {g.title}
                           <em
-                            className="mono"
+                            key={g.current}
+                            className="mono flash"
                             style={{ fontStyle: "normal", fontSize: "var(--fs-xs)", color: "var(--text-3)", marginLeft: 7 }}
                           >
                             {g.current}/{g.target}
@@ -318,7 +385,7 @@ export function TodayPage() {
                           <Button
                             size="sm"
                             ariaLabel={`${g.title} +1`}
-                            disabled={g.percent >= 100}
+                            disabled={g.current >= g.target || bumpGoal.isPending}
                             onClick={() => bumpGoal.mutate({ id: g.id, delta: 1 })}
                           >
                             +1
@@ -331,14 +398,14 @@ export function TodayPage() {
                             value={draft ?? ""}
                             onChange={(e) => setGoalDelta((d) => ({ ...d, [g.id]: e.target.value }))}
                             onKeyDown={(e) => {
-                              if (e.key !== "Enter" || !Number.isFinite(delta) || delta === 0) return;
+                              if (e.key !== "Enter" || bumpGoal.isPending || !Number.isInteger(delta) || delta === 0) return;
                               bumpGoal.mutate({ id: g.id, delta });
                               setGoalDelta((d) => ({ ...d, [g.id]: "" }));
                             }}
                           />
                           <Button
                             size="sm"
-                            disabled={!Number.isFinite(delta) || delta === 0}
+                            disabled={bumpGoal.isPending || !Number.isInteger(delta) || delta === 0}
                             onClick={() => {
                               bumpGoal.mutate({ id: g.id, delta });
                               setGoalDelta((d) => ({ ...d, [g.id]: "" }));
@@ -375,7 +442,7 @@ export function TodayPage() {
             </Link>
           )}
 
-          <Panel no="04" title="本月收支" count={today.slice(0, 7)} more="明细" onMore={() => navigate("/ledger")}>
+          <Panel icon={moduleIcons.get("/ledger")} title="本月收支" count={today.slice(0, 7)} more="明细" onMore={() => navigate("/ledger")}>
             <Fields>
               <Field label="收入" value={`¥${yuan(data.ledger.monthIncomeYuan)}`} />
               <Field label="支出" value={`¥${yuan(data.ledger.monthExpenseYuan)}`} />
@@ -385,13 +452,17 @@ export function TodayPage() {
                 tone={data.ledger.monthIncomeYuan >= data.ledger.monthExpenseYuan ? "green" : "orange"}
               />
             </Fields>
-            <div style={{ padding: "13px 14px", fontSize: "var(--fs-xs)", color: "var(--text-3)" }}>
-              今日支出 ¥{yuan(data.ledger.todayExpenseYuan)}
+            <div className="ledger-summary">
+              <span>今日支出 <b>¥{yuan(data.ledger.todayExpenseYuan)}</b></span>
+              {data.ledger.monthIncomeYuan > 0 && <>
+                <Bar value={data.ledger.monthExpenseYuan / data.ledger.monthIncomeYuan} tone="blue" />
+                <span>支出占收入 {Math.round(100 * data.ledger.monthExpenseYuan / data.ledger.monthIncomeYuan)}%</span>
+              </>}
             </div>
           </Panel>
 
           {actions.length > 0 && (
-            <Panel no="05" title="需要你行动" count={actions.length}>
+            <Panel icon={moduleIcons.get("/contacts")} title="需要你行动" count={actions.length}>
               <div>
                 {actions.map((a, i) => (
                   <Row
@@ -409,9 +480,9 @@ export function TodayPage() {
           )}
 
           <Panel
-            no="06"
+            icon={moduleIcons.get("/monitors")}
             title="监控信号"
-            count={`${data.monitors.activeCount} ACTIVE`}
+            count={`${data.monitors.activeCount} 项监控中`}
             more="监控"
             onMore={() => navigate("/monitors")}
           >
@@ -437,9 +508,9 @@ export function TodayPage() {
           </Panel>
 
           <Panel
-            no="07"
+            icon={moduleIcons.get("/projects")}
             title="项目下一步"
-            count={`${data.lifeos.projects.length} ACTIVE`}
+            count={`${data.lifeos.projects.length} 个项目`}
             more="项目"
             onMore={() => navigate("/projects")}
           >
@@ -451,6 +522,7 @@ export function TodayPage() {
                   <Row
                     key={p.id}
                     title={p.name}
+                    right={<span className="more-arrow" aria-hidden="true">↗</span>}
                     sub={p.nextAction ?? "还没写下下一步"}
                     onClick={() => navigate(`/projects/${p.id}`)}
                   />
@@ -459,7 +531,7 @@ export function TodayPage() {
             )}
           </Panel>
 
-          <Panel no="08" title="今日健康" more="健康" onMore={() => navigate("/health")}>
+          <Panel icon={moduleIcons.get("/health")} title="今日健康" more="健康" onMore={() => navigate("/health")}>
             <Fields>
               <Field label="体重" value={data.health.today?.weightKg != null ? `${data.health.today.weightKg}` : "—"} />
               <Field

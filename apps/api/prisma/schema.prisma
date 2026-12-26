@@ -22,6 +22,8 @@ model Task {
   priority    String     @default("normal") // low | normal | high
   tag         String?
   dueDay      String? // YYYY-MM-DD
+  startMinute Int? // 当地时间，当天零点起的分钟数
+  endMinute   Int? // 上界不含，1440 表示当天结束
   projectId   Int?
   project     Project?   @relation(fields: [projectId], references: [id])
   milestoneId Int? // 所属里程碑（与项目同属一层）
@@ -42,6 +44,47 @@ model Task {
   @@index([parentId])
 }
 
+/// 重复任务规则：调度器按 nextDay 原子生成普通任务后推进下一次日期。
+model TaskRecurrence {
+  id          Int       @id @default(autoincrement())
+  title       String
+  notes       String?
+  priority    String    @default("normal")
+  tag         String?
+  projectId   Int?
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  milestoneId Int?
+  milestone   Milestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  cadence     String    @default("weekly") // daily | weekly | monthly
+  interval    Int       @default(1)
+  anchorDay   Int
+  nextDay     String
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([active, nextDay])
+}
+
+/// 日历事项：会议、预约、出行等有时间安排的事件，与任务截止日分开管理。
+model CalendarEvent {
+  id        Int      @id @default(autoincrement())
+  title     String
+  kind      String   @default("other") // meeting | appointment | trip | other
+  startDay  String
+  endDay    String?
+  startMinute Int?
+  endMinute   Int?
+  note      String?
+  projectId Int?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([startDay])
+  @@index([projectId, startDay])
+}
+
 /// 里程碑 —— 项目内的阶段/交付节点，任务可挂在它下面；进度 = 其下任务完成占比
 model Milestone {
   id        Int      @id @default(autoincrement())
@@ -58,6 +101,7 @@ model Milestone {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   tasks     Task[]
+  taskRecurrences TaskRecurrence[]
 
   @@index([projectId, sortOrder])
   @@index([predecessorId])
@@ -74,6 +118,8 @@ model Project {
   note          String?
   createdAt     DateTime      @default(now())
   tasks         Task[]
+  taskRecurrences TaskRecurrence[]
+  calendarEvents CalendarEvent[]
   milestones    Milestone[]
   ledgerEntries LedgerEntry[]
   leads         Lead[]
@@ -135,6 +181,22 @@ model Note {
   updatedAt DateTime @updatedAt
 
   @@index([inbox, updatedAt])
+}
+
+/// 跨模块关联：统一把项目、任务、目标、笔记、联系人连成可跳转的上下文。
+/// blocks 仅用于有方向的任务阻塞关系；related 为双向关联。
+model EntityLink {
+  id         Int      @id @default(autoincrement())
+  sourceType String
+  sourceId   Int
+  targetType String
+  targetId   Int
+  relation   String   @default("related") // related | blocks
+  createdAt  DateTime @default(now())
+
+  @@unique([sourceType, sourceId, targetType, targetId, relation])
+  @@index([sourceType, sourceId])
+  @@index([targetType, targetId])
 }
 
 /// 到期提醒 —— 域名 / 证书 / 订阅 / 合同 / 开发者账号（调研报告 §6.2-1）
@@ -205,6 +267,20 @@ model Goal {
   stage         String    @default("active") // active | done | archived
   createdAt     DateTime  @default(now())
   doneAt        DateTime?
+  progressHistory GoalProgress[]
+}
+
+/// 目标进度留痕：每次推进都记录增量和推进后的累计值。
+model GoalProgress {
+  id         Int      @id @default(autoincrement())
+  goalId     Int
+  goal       Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  delta      Int
+  valueAfter Int
+  source     String   @default("bump") // bump | manual
+  createdAt  DateTime @default(now())
+
+  @@index([goalId, createdAt])
 }
 
 /// 监控项 —— 手动记录或定时抓取 JSON 源的数值序列（如硬盘价格）
@@ -325,4 +401,49 @@ model ContactInteraction {
 
   @@index([contactId, day])
   @@index([day])
+}
+
+/// 单用户的每日英语计划，按服务器本地时间投递。
+model ReadingPlan {
+  id          Int       @id @default(1)
+  url         String
+  hour        Int       @default(8)
+  enabled     Boolean   @default(true)
+  lastAttempt DateTime?
+  lastError   String?
+  updatedAt   DateTime  @updatedAt
+}
+
+model ReadingArticle {
+  id         Int                @id @default(autoincrement())
+  day        String?            @unique // 试读没有投递日期
+  sourceKey  String             @unique
+  title      String
+  source     String
+  url        String?
+  body       String
+  bookmark   Int                @default(0)
+  readAt     DateTime?
+  highlights ReadingHighlight[]
+}
+
+model ReadingHighlight {
+  id        Int            @id @default(autoincrement())
+  articleId Int
+  article   ReadingArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  paragraph Int
+  note      String
+
+  @@unique([articleId, paragraph])
+}
+
+model ReadingWord {
+  id         Int    @id @default(autoincrement())
+  word       String @unique
+  note       String
+  context    String
+  level      Int    @default(0)
+  nextReview String
+
+  @@index([nextReview])
 }

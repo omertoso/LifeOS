@@ -1,4 +1,4 @@
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { useReveal } from "../motion/Reveal";
 
 /* ═══════════════════════════════════════════════════════════
@@ -8,6 +8,7 @@ import { useReveal } from "../motion/Reveal";
 /* ───────── Panel：角切 + 头部色条 ───────── */
 export function Panel({
   no,
+  icon,
   title,
   count,
   more,
@@ -20,6 +21,7 @@ export function Panel({
 }: {
   /** 区块编号（真实顺序，不为氛围造号） */
   no?: string;
+  icon?: ReactNode;
   title: string;
   count?: ReactNode;
   /** 头部右侧的控件（视图切换等），排在计数之后 */
@@ -39,13 +41,14 @@ export function Panel({
       style={delay ? ({ "--delay": `${delay}ms` } as React.CSSProperties) : undefined}
     >
       <header className="panel-head">
+        {icon && <span className="panel-icon" aria-hidden="true">{icon}</span>}
         {no && <span className="panel-no">{no}</span>}
         <h2 className="panel-title">{title}</h2>
         {count != null && <span className="panel-count">{count}</span>}
         {extra && <span className={`panel-extra ${count == null ? "is-solo" : ""}`.trim()}>{extra}</span>}
         {more && (
           <button type="button" className="panel-more" onClick={onMore}>
-            {more} <span className="more-arrow">»</span>
+            {more} <span className="more-arrow" aria-hidden="true">→</span>
           </button>
         )}
       </header>
@@ -128,7 +131,7 @@ export function SegBar({ segments, filled }: { segments?: number; filled: number
   return (
     <div className="seg">
       {Array.from({ length: n }, (_, i) => (
-        <i key={i} className={i < filled ? "f" : undefined} />
+        <i key={i} className={i < filled ? "f" : undefined} style={{ "--step": i } as React.CSSProperties} />
       ))}
     </div>
   );
@@ -218,7 +221,14 @@ export function Row({
     <div
       className={`row ${tone === "orange" ? "row--orange" : ""} ${done ? "is-done" : ""}`.trim()}
       onClick={onClick}
-      style={onClick ? { cursor: "pointer" } : undefined}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? (event) => {
+        if (event.currentTarget === event.target && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          onClick();
+        }
+      } : undefined}
     >
       {idx && <span className="row-idx">{idx}</span>}
       {title != null && (
@@ -234,10 +244,18 @@ export function Row({
 }
 
 /* ───────── Checkbox ───────── */
-export function Check({ checked, onChange, label }: { checked: boolean; onChange: () => void; label?: string }) {
+export const Check = forwardRef<HTMLButtonElement, {
+  checked: boolean;
+  onChange: () => void;
+  label?: string;
+  busy?: boolean;
+}>(function Check({ checked, onChange, label, busy }, ref) {
   return (
     <button
       type="button"
+      ref={ref}
+      disabled={busy}
+      aria-busy={busy}
       role="checkbox"
       aria-checked={checked}
       aria-label={label}
@@ -245,7 +263,7 @@ export function Check({ checked, onChange, label }: { checked: boolean; onChange
       onClick={onChange}
     />
   );
-}
+});
 
 /* ───────── Priority：几何区分，不占用语义色 ───────── */
 export function Priority({ level }: { level: "high" | "normal" | "low" }) {
@@ -425,8 +443,23 @@ export function Segmented<T extends string>({
   options: { label: string; value: T }[];
   onChange: (v: T) => void;
 }) {
+  const group = useRef<HTMLDivElement>(null);
+  const previous = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    const next = group.current?.querySelector<HTMLButtonElement>(".on");
+    const last = previous.current;
+    previous.current = next ?? null;
+    if (!next || !last?.isConnected || next === last || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const indicator = next.querySelector("i");
+    const dx = last.offsetLeft - next.offsetLeft;
+    const scale = last.offsetWidth / next.offsetWidth;
+    indicator?.animate?.([
+      { transform: `translateX(${dx}px) scaleX(${scale})` },
+      { transform: "none" },
+    ], { duration: 190, easing: "cubic-bezier(.2,.85,.2,1)" });
+  }, [value]);
   return (
-    <div className="seg-ctl" role="tablist">
+    <div className="seg-ctl seg-switch" role="tablist" ref={group}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -436,7 +469,8 @@ export function Segmented<T extends string>({
           className={value === o.value ? "on" : undefined}
           onClick={() => onChange(o.value)}
         >
-          {o.label}
+          {value === o.value && <i aria-hidden="true" />}
+          <span>{o.label}</span>
         </button>
       ))}
     </div>

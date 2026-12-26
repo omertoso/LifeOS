@@ -6,10 +6,10 @@ import { api } from "../../lib/api";
 import type { Task, TaskStage } from "../../lib/types";
 
 /** 任务增删改后要一起刷新的查询（任务列表、今日概览、项目进度、里程碑进度） */
-export const TASK_INVALIDATE_KEYS = ["tasks", "tasks-calendar", "overview", "projects", "project-detail", "project-tasks"];
+export const TASK_INVALIDATE_KEYS = ["tasks", "task-tags", "tasks-calendar", "overview", "projects", "project-detail", "project-tasks"];
 
 export function invalidateTaskQueries(qc: ReturnType<typeof useQueryClient>) {
-  for (const key of TASK_INVALIDATE_KEYS) void qc.invalidateQueries({ queryKey: [key] });
+  return Promise.all(TASK_INVALIDATE_KEYS.map(key => qc.invalidateQueries({ queryKey: [key] })));
 }
 
 /**

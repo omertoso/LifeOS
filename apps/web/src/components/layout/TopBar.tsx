@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { MenuOutlined } from "@ant-design/icons";
 import type { ThemeMode } from "../../hooks/useTheme";
 
@@ -74,11 +75,17 @@ export function TopBar({
         <button
           type="button"
           className="topbar-theme"
-          onClick={onToggleTheme}
+          onClick={() => {
+            if (document.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+              document.startViewTransition(() => flushSync(onToggleTheme));
+            } else {
+              onToggleTheme();
+            }
+          }}
           aria-label={theme === "dark" ? "切换到明亮模式" : "切换到深色模式"}
           title={theme === "dark" ? "切换到明亮模式" : "切换到深色模式"}
         >
-          <span className="topbar-theme-ic" aria-hidden="true">
+          <span key={theme} className="topbar-theme-ic" aria-hidden="true">
             {theme === "dark" ? "☀" : "☾"}
           </span>
           <span className="topbar-theme-txt">{theme === "dark" ? "明亮" : "深色"}</span>

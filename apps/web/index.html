@@ -70,6 +70,19 @@
       }
     </style>
     <script>
+      // 在入口脚本下载、解析时并行请求当前页数据，fetch 会复用同源预加载。
+      (function () {
+        var routes = { "/": "/overview/today", "/goals": "/goals", "/projects": "/projects", "/reading": "/reading" };
+        var path = location.pathname;
+        var endpoint = /^\/projects\/\d+$/.test(path) ? path : Object.hasOwn(routes, path) && routes[path];
+        if (!endpoint) return;
+        var link = document.createElement("link");
+        link.rel = "preload";
+        link.as = "fetch";
+        link.crossOrigin = "anonymous";
+        link.href = "/api" + endpoint;
+        document.head.appendChild(link);
+      })();
       // 首帧主题：在样式加载前同步读取，避免深色闪烁
       (function () {
         try {

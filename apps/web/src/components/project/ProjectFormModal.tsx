@@ -81,7 +81,7 @@ export function ProjectFormModal({
         : api.post<Project>("/projects", compact(base));
     },
     onSuccess: (saved) => {
-      for (const key of ["projects", "project-detail", "overview"]) void qc.invalidateQueries({ queryKey: [key] });
+      for (const key of ["projects", "project-detail", "overview", "tasks", "tasks-calendar", "calendar-events", "project-tasks"]) void qc.invalidateQueries({ queryKey: [key] });
       void message.success(editing ? "已保存" : "项目已建立");
       onSaved(saved, !editing);
     },

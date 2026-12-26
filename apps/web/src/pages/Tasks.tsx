@@ -6,10 +6,12 @@ import { api } from "../lib/api";
 import type { Project, Task } from "../lib/types";
 import { Button, EmptyState, Panel, Segmented, SkeletonRows } from "../components/ui";
 import { useStagger } from "../components/motion/Reveal";
+import { useDateSort } from "../components/DateSort";
 import { PageHead } from "../components/layout/PageHead";
 import { ProjectField, TaskFormModal, type TaskFormDefaults } from "../components/project/TaskFormModal";
 import { TaskTree, useTree, type TaskTreeHandlers } from "../components/project/TaskTree";
 import { invalidateTaskQueries, useTaskMutations } from "../components/project/useTaskMutations";
+import { TaskRecurrenceManager } from "../components/tasks/TaskRecurrenceManager";
 
 type View = "open" | "done" | "all";
 
@@ -21,8 +23,10 @@ type View = "open" | "done" | "all";
 export function TasksPage() {
   const { message } = App.useApp();
   const qc = useQueryClient();
+  const sort = useDateSort("Tasks");
   const navigate = useNavigate();
-  const [view, setView] = useState<View>("open");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [view, setView] = useState<View>(() => searchParams.has("focusTask") ? "all" : "open");
   const [tagFilter, setTagFilter] = useState<string | undefined>();
   const [projectFilter, setProjectFilter] = useState<string | undefined>();
   const [quickTitle, setQuickTitle] = useState("");
@@ -33,10 +37,10 @@ export function TasksPage() {
   });
 
   const tasks = useQuery({
-    queryKey: ["tasks", view, tagFilter, projectFilter],
+    queryKey: ["tasks", view, tagFilter, projectFilter, sort.order],
     queryFn: () =>
       api.get<Task[]>(
-        `/tasks?view=${view}${tagFilter ? `&tag=${encodeURIComponent(tagFilter)}` : ""}${
+        `/tasks?view=${view}&order=${sort.order}${tagFilter ? `&tag=${encodeURIComponent(tagFilter)}` : ""}${
           projectFilter ? `&projectId=${encodeURIComponent(projectFilter)}` : ""
         }`,
       ),
@@ -51,7 +55,6 @@ export function TasksPage() {
 
   /** 筛选项目时，快速收集默认归到同一个项目（也可以单独改） */
   const filterProjectId = projectFilter && projectFilter !== "none" ? Number(projectFilter) : null;
-  const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
     setQuickProject(filterProjectId);
   }, [filterProjectId]);
@@ -63,6 +66,17 @@ export function TasksPage() {
     next.delete("draft");
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams, filterProjectId]);
+
+  useEffect(() => {
+    const focusTask = searchParams.get("focusTask");
+    if (!focusTask || !tasks.isSuccess) return;
+    const task = rows.find((item) => item.id === Number(focusTask));
+    if (task) setModal({ open: true, editing: task });
+    else void message.error("找不到这条任务，可能已被删除");
+    const next = new URLSearchParams(searchParams);
+    next.delete("focusTask");
+    setSearchParams(next, { replace: true });
+  }, [tasks.isSuccess, tasks.data, searchParams, setSearchParams]);
 
   const createTask = useMutation({
     mutationFn: (body: { title: string; projectId?: number | null }) => api.post<Task>("/tasks", body),
@@ -125,7 +139,7 @@ export function TasksPage() {
         </div>
       </div>
 
-      <div className="filter-bar">
+      <div className="filter-bar task-filters">
         <Segmented
           value={view}
           onChange={setView}
@@ -151,6 +165,7 @@ export function TasksPage() {
           onChange={setProjectFilter}
           options={[{ label: "未挂项目", value: "none" }, ...(projects.data ?? []).map((p) => ({ label: p.name, value: String(p.id) }))]}
         />
+        {sort.control}
         <span className="mono" style={{ marginLeft: "auto", fontSize: "var(--fs-xs)", color: "var(--text-3)" }}>
           {tasks.isLoading ? "…" : `${rows.length} 条`}
         </span>
@@ -175,6 +190,8 @@ export function TasksPage() {
           </div>
         )}
       </Panel>
+
+      <TaskRecurrenceManager />
 
       <TaskFormModal
         open={modal.open}

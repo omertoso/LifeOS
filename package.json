@@ -1,6 +1,6 @@
 {
   "name": "lifeos",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "LifeOS — 个人生活工作台（单用户 · 免登录 · SQLite）",
   "scripts": {

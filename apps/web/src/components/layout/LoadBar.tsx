@@ -10,8 +10,8 @@ import { useIsFetching } from "@tanstack/react-query";
  * 节奏：延迟 60ms 才出现（极快的请求不打扰）→ 先快后慢逼近 92% →
  * 全部就绪后补到 100% → 淡出。至少停留 260ms，避免一闪而过像是闪烁。
  */
-export function LoadBar({ active }: { active: boolean }) {
-  const fetching = useIsFetching();
+export function LoadBar({ active, title }: { active: boolean; title: string }) {
+  const fetching = useIsFetching({ type: "active" });
   const on = active || fetching > 0;
   const [phase, setPhase] = useState<"hidden" | "run" | "done">("hidden");
   const [pct, setPct] = useState(0);
@@ -20,7 +20,7 @@ export function LoadBar({ active }: { active: boolean }) {
   // 显隐状态机
   useEffect(() => {
     if (on) {
-      if (phase !== "hidden") return;
+      if (phase === "run") return;
       const t = setTimeout(() => {
         shownAt.current = Date.now();
         setPct(14);
@@ -57,9 +57,11 @@ export function LoadBar({ active }: { active: boolean }) {
   }, [phase]);
 
   return (
-    <div className={`loadbar ${phase === "hidden" ? "" : `is-${phase}`}`} aria-hidden="true">
+    <div className={`loadbar ${phase === "hidden" ? "" : `is-${phase}`}`} role="status">
       <i style={{ width: `${pct}%` }} />
-      {phase === "run" && fetching > 0 && <span className="loadbar-tag">SYNC {fetching}</span>}
+      {phase === "run" && on && (
+        <span className="loadbar-tag">{active ? `打开${title}…` : `读取数据 · ${fetching} 项进行中`}</span>
+      )}
     </div>
   );
 }

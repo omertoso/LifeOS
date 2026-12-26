@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { SideNav, PREFETCH_ROUTES } from "./SideNav";
@@ -11,7 +11,7 @@ import { api } from "../../lib/api";
 import type { BackupSetting } from "../../lib/types";
 import { useBreakpoint } from "../../hooks/useBreakpoint";
 import { useTheme } from "../../hooks/useTheme";
-import { prefetchPageCode, warmupPageCode } from "../../pages/routes";
+import { prefetchPageCode } from "../../pages/routes";
 
 // 检索面板、窄屏抽屉只在用到时才加载：它们带着 Modal / Input / Drawer 等
 // 一大批 antd 组件，放进首屏入口会让第一次打开多下载几百 KB。
@@ -40,11 +40,15 @@ function RouteReady({ onReady }: { onReady: (path: string) => void }) {
  *   ≥1024  侧栏常驻
  *   <1024  侧栏收进抽屉，顶栏出现汉堡按钮
  *
- * 全局能力：⌘K 命令面板、底层技术纹理、悬停预取与空闲预热。
+ * 全局能力：⌘K 命令面板、底层技术纹理、悬停预取。
  */
 export function AppShell() {
   const navigate = useNavigate();
   const location = useLocation();
+  const content = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    content.current?.scrollTo({ top: 0, behavior: "instant" });
+  }, [location.pathname]);
   const bp = useBreakpoint();
   const { mode, toggle } = useTheme();
   const qc = useQueryClient();
@@ -100,13 +104,8 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // 空闲预热：首屏稳定后把其余页面代码拉到本地，之后切页无需现下载
-  useEffect(() => {
-    const t = setTimeout(warmupPageCode, 1200);
-    return () => clearTimeout(t);
-  }, []);
-
   const go = (key: string) => {
+    prefetch(key);
     setNavOpen(false);
     navigate(key);
   };
@@ -138,7 +137,7 @@ export function AppShell() {
       <div className="fx-grid" />
       <Topography className="fx-topo" />
 
-      <LoadBar active={routeLoading} />
+      <LoadBar active={routeLoading} title={title} />
 
       <div className="shell">
         {bp.up("md") ? (
@@ -161,7 +160,7 @@ export function AppShell() {
         <div className="main">
           <TopBar title={title} onMenu={() => setNavOpen(true)} theme={mode} onToggleTheme={toggle} />
 
-          <main className="content" id="content">
+          <main ref={content} className="content" id="content">
             {/* key 随路由变化：切换页面时重播入场动效 */}
             <div key={location.pathname} className="view-enter">
               {/* 懒加载页面加载期间显示同构骨架，避免空白 */}

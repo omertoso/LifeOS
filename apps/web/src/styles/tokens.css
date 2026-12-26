@@ -248,3 +248,25 @@ html[data-theme="light"] {
   --topo-line: #16181a;
   --topo-accent: #b88a00;
 }
+
+/* 今日页的地平线，和主题文字、状态颜色分开。 */
+:root {
+  --sun: #ffdd67;
+  --sky-haze: #ac8961;
+  --ridge: #3a4047;
+  --sky-edge: #22272d;
+  --sun-dusk: #ffac6c;
+  --haze-dusk: #ac6b59;
+  --sun-night: #dbebff;
+  --haze-night: #6688ad;
+}
+html[data-theme="light"] {
+  --sun: #ffbb28;
+  --sky-haze: #d1b083;
+  --ridge: #808987;
+  --sky-edge: #f6f3eb;
+  --sun-dusk: #ee863f;
+  --haze-dusk: #d6a490;
+  --sun-night: #fafdff;
+  --haze-night: #8ca9cd;
+}

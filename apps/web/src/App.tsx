@@ -28,6 +28,7 @@ const DiaryPage = page("/diary");
 const ContactsPage = page("/contacts");
 const HealthPage = page("/health");
 const MonitorsPage = page("/monitors");
+const ReadingPage = page("/reading");
 const GoalsPage = page("/goals");
 const ProjectsPage = page("/projects");
 const ProjectDetailPage = page("/projects/:id");
@@ -56,6 +57,7 @@ export function App() {
               <Route path="/contacts" element={<ContactsPage />} />
               <Route path="/health" element={<HealthPage />} />
               <Route path="/monitors" element={<MonitorsPage />} />
+              <Route path="/reading" element={<ReadingPage />} />
               <Route path="/goals" element={<GoalsPage />} />
               <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/projects/:id" element={<ProjectDetailPage />} />

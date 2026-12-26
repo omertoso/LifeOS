@@ -161,10 +161,14 @@ export class MonitorsService {
 
   /** 今日仪表盘用：所有建议买入的监控项 */
   async buyAlerts(): Promise<{ id: number; name: string; emoji: string; value: number; targetValue: number; unit?: string | null; reason: string }[]> {
-    const items = await this.db.monitorItem.findMany({ where: { status: "active" } });
+    const since = new Date(Date.now() - HISTORY_WINDOW_DAYS * 86400_000);
+    const items = await this.db.monitorItem.findMany({
+      where: { status: "active" },
+      include: { samples: { where: { takenAt: { gte: since } }, orderBy: { takenAt: "asc" }, select: { value: true } } },
+    });
     const alerts = [];
     for (const item of items) {
-      const values = await this.valuesAsc(item.id);
+      const values = item.samples.map((sample) => sample.value);
       const advice = assessMonitor({
         rule: item.rule,
         targetValue: item.targetValue,

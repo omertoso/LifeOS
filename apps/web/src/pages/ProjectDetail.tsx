@@ -1,21 +1,35 @@
-import { useMemo, useState } from "react";
+import { timeLabel } from "../lib/calendar";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Input, Popconfirm, Select } from "antd";
 import { DeleteOutlined, EditOutlined, LeftOutlined, PlusOutlined, RightOutlined } from "@ant-design/icons";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { localDay } from "@lifeos/shared";
 import { api } from "../lib/api";
 import { money } from "../lib/format";
 import { BOARD_COLUMNS, buildTaskTree, columnOf, sortTasks, type BoardColumn } from "../lib/task-tree";
 import type { LedgerEntry, Milestone, ProjectDetail as ProjectDetailData, ProjectStatus, Task } from "../lib/types";
 import { Bar, Button, Check, Chip, EmptyState, PageSkeleton, Panel, Priority, Row, Segmented } from "../components/ui";
+import { byDate, useDateSort, type DateOrder } from "../components/DateSort";
 import { PageHead } from "../components/layout/PageHead";
+import { EntityLinks } from "../components/EntityLinks";
 import { TaskFormModal, type TaskFormDefaults } from "../components/project/TaskFormModal";
 import { TaskTree, type TaskTreeHandlers } from "../components/project/TaskTree";
 import { MilestoneFormModal, ProjectFormModal, STATUS_OPTIONS } from "../components/project/ProjectFormModal";
 import { usePersistedState, useTaskMutations } from "../components/project/useTaskMutations";
 
 const DRAG_MIME = "text/lifeos-task";
+
+interface SavedProjectView {
+  id: string;
+  name: string;
+  layout: "list" | "board";
+  order?: DateOrder;
+  search: string;
+  stage?: string;
+  priority?: string;
+  milestoneId?: number;
+}
 
 /**
  * 项目工作区（/projects/:id）：项目 → 里程碑 → 任务 → 子任务。
@@ -28,6 +42,7 @@ export function ProjectDetailPage() {
   const navigate = useNavigate();
   const { message } = App.useApp();
   const qc = useQueryClient();
+  const sort = useDateSort("ProjectDetail");
 
   const detail = useQuery({
     queryKey: ["project-detail", projectId],
@@ -47,13 +62,17 @@ export function ProjectDetailPage() {
   const [taskStageFilter, setTaskStageFilter] = useState<string>();
   const [taskPriorityFilter, setTaskPriorityFilter] = useState<string>();
   const [taskMilestoneFilter, setTaskMilestoneFilter] = useState<number>();
+  const [savedViews, setSavedViews] = usePersistedState<SavedProjectView[]>(`lifeos.project.savedViews.${projectId}`, []);
+  const [savedViewName, setSavedViewName] = useState("");
+  const [selectedSavedView, setSelectedSavedView] = useState<string>();
+  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<number>>(() => new Set());
   const [dragId, setDragId] = useState<number | null>(null);
   const [overCol, setOverCol] = useState<BoardColumn | null>(null);
 
   const data = detail.data;
   const project = data?.project;
-  const tasks = useMemo(() => (data ? sortTasks(data.tasks) : []), [data]);
-  const milestones = data?.milestones ?? [];
+  const tasks = useMemo(() => (data ? byDate(sortTasks(data.tasks), sort.order) : []), [data, sort.order]);
+  const milestones = byDate(data?.milestones ?? [], sort.order);
   const entries = data?.entries ?? [];
   const visibleTasks = useMemo(() => {
     const query = taskSearch.trim().toLocaleLowerCase();
@@ -74,6 +93,67 @@ export function ProjectDetailPage() {
     for (const key of ["milestones", "project-detail", "projects"]) void qc.invalidateQueries({ queryKey: [key] });
   };
   const fail = (e: Error) => void message.error(e.message);
+
+  useEffect(() => {
+    setSelectedTaskIds(new Set());
+  }, [projectId, taskSearch, taskStageFilter, taskPriorityFilter, taskMilestoneFilter, view]);
+
+  useEffect(() => {
+    setSelectedSavedView(undefined);
+  }, [projectId]);
+
+  const bulkUpdate = useMutation({
+    mutationFn: (body: Record<string, unknown>) => api.post<{ updated: number }>("/tasks/bulk-update", body),
+    onSuccess: (result) => {
+      setSelectedTaskIds(new Set());
+      invalidateAll();
+      void message.success(`已批量更新 ${result.updated} 项`);
+    },
+    onError: fail,
+  });
+
+  const saveCurrentView = () => {
+    const name = savedViewName.trim();
+    if (!name) return;
+    const existing = savedViews.find((item) => item.name === name);
+    const saved: SavedProjectView = {
+      id: existing?.id ?? String(Date.now()),
+      name,
+      layout: view,
+      order: sort.order,
+      search: taskSearch,
+      stage: taskStageFilter,
+      priority: taskPriorityFilter,
+      milestoneId: taskMilestoneFilter,
+    };
+    setSavedViews(existing ? savedViews.map((item) => item.id === existing.id ? saved : item) : [...savedViews, saved]);
+    setSelectedSavedView(saved.id);
+    setSavedViewName("");
+    void message.success(`已保存视图「${name}」`);
+  };
+
+  const applySavedView = (id?: string) => {
+    setSelectedSavedView(id);
+    const saved = savedViews.find((item) => item.id === id);
+    if (!saved) return;
+    setView(saved.layout);
+    sort.setOrder(saved.order ?? "default");
+    setTaskSearch(saved.search);
+    setTaskStageFilter(saved.stage);
+    setTaskPriorityFilter(saved.priority);
+    setTaskMilestoneFilter(saved.milestoneId);
+  };
+
+  const toggleTaskSelection = (task: Task) => {
+    setSelectedTaskIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(task.id)) next.delete(task.id);
+      else next.add(task.id);
+      return next;
+    });
+  };
+
+  const bulk = (patch: Record<string, unknown>) => bulkUpdate.mutate({ ids: [...selectedTaskIds], ...patch });
 
   const handlers: TaskTreeHandlers = {
     onToggleDone: (t) => mut.toggle.mutate(t.id),
@@ -103,7 +183,7 @@ export function ProjectDetailPage() {
   });
 
   /* ───────── 看板 ───────── */
-  const top = useMemo(() => visibleTasks.filter((t) => t.parentId == null), [visibleTasks]);
+  const top = useMemo(() => buildTaskTree(visibleTasks).map(node => node.task), [visibleTasks]);
   const childrenOf = useMemo(() => {
     const map = new Map<number, Task[]>();
     for (const t of tasks) {
@@ -145,7 +225,7 @@ export function ProjectDetailPage() {
   const today = localDay();
   const groups = milestones.map((m) => ({ milestone: m, tasks: visibleTasks.filter((t) => t.milestoneId === m.id) }));
   const loose = visibleTasks.filter((t) => t.milestoneId == null);
-  const empty = groups.length === 0 && loose.length === 0;
+  const empty = groups.length === 0 && tasks.length === 0;
 
   // 以下早退都放在全部 hook 之后
   if (!valid || (detail.isError && !data)) {
@@ -189,6 +269,8 @@ export function ProjectDetailPage() {
           </>
         }
       />
+
+      <EntityLinks sourceType="project" sourceId={project.id} />
 
       <section className="proj-hero">
         <div className="proj-kv">
@@ -295,8 +377,61 @@ export function ProjectDetailPage() {
             style={{ width: 160 }}
             options={milestones.map((m) => ({ value: m.id, label: m.title }))}
           />
+          {sort.control}
           <span className="mono project-work-count">{visibleTasks.length} / {tasks.length} 项</span>
         </div>
+        <div className="filter-bar" style={{ marginTop: 6 }}>
+          <Select
+            allowClear
+            value={selectedSavedView}
+            placeholder="已保存视图"
+            style={{ minWidth: 150 }}
+            onChange={applySavedView}
+            options={savedViews.map((item) => ({ value: item.id, label: item.name }))}
+          />
+          <Input
+            value={savedViewName}
+            onChange={(event) => setSavedViewName(event.target.value)}
+            onPressEnter={saveCurrentView}
+            placeholder="视图名称"
+            maxLength={40}
+            style={{ width: 150 }}
+          />
+          <Button size="sm" onClick={saveCurrentView} disabled={!savedViewName.trim()}>保存当前筛选</Button>
+          {selectedSavedView && (
+            <Button
+              size="sm"
+              className="is-danger"
+              onClick={() => {
+                const selected = savedViews.find((item) => item.id === selectedSavedView);
+                setSavedViews(savedViews.filter((item) => item.id !== selectedSavedView));
+                setSelectedSavedView(undefined);
+                if (selected) void message.success(`已删除视图「${selected.name}」`);
+              }}
+            >
+              删除视图
+            </Button>
+          )}
+          <span className="mono" style={{ marginLeft: "auto", fontSize: "var(--fs-xs)", color: "var(--text-3)" }}>
+            保存到此项目
+          </span>
+        </div>
+        {selectedTaskIds.size > 0 && view === "list" && (
+          <div className="filter-bar" style={{ marginTop: 6, padding: "8px 10px", background: "var(--surface-2)", borderRadius: 8 }}>
+            <b>{selectedTaskIds.size} 项已选</b>
+            <Button size="sm" onClick={() => bulk({ stage: "todo", done: false })} disabled={bulkUpdate.isPending}>转为待办</Button>
+            <Button size="sm" onClick={() => bulk({ stage: "doing", done: false })} disabled={bulkUpdate.isPending}>转为进行中</Button>
+            <Button size="sm" onClick={() => bulk({ done: true })} disabled={bulkUpdate.isPending}>批量完成</Button>
+            <Select
+              placeholder="批量设优先级"
+              style={{ width: 130 }}
+              disabled={bulkUpdate.isPending}
+              onChange={(priority: string) => bulk({ priority })}
+              options={[{ value: "high", label: "高优先级" }, { value: "normal", label: "普通优先级" }, { value: "low", label: "低优先级" }]}
+            />
+            <Button size="sm" onClick={() => setSelectedTaskIds(new Set())}>清除选择</Button>
+          </div>
+        )}
         {empty ? (
           <div>
             <EmptyState code="EMPTY">还没有里程碑和任务，先把这件事拆开</EmptyState>
@@ -380,9 +515,9 @@ export function ProjectDetailPage() {
                               </span>
                             )}
                             {t.dueDay && (
-                              <span className={overdue ? "is-over" : undefined} style={overdue ? { color: "var(--orange)" } : undefined}>
-                                {t.dueDay.slice(5)}
-                              </span>
+                              <Link className="task-calendar-link" to={`/calendar?view=week&date=${t.dueDay}`} style={overdue ? { color: "var(--orange)" } : undefined}>
+                                {t.dueDay.slice(5)} {timeLabel(t)}
+                              </Link>
                             )}
                             {/* 触屏拖不了卡片：用左右按钮在列之间移 */}
                             <span className="kb-move">
@@ -472,7 +607,12 @@ export function ProjectDetailPage() {
                   {m.note && <div className="ms-note">{m.note}</div>}
                   <div className="ms-body">
                     {mTasks.length ? (
-                      <TaskTree nodes={buildTaskTree(mTasks)} handlers={handlers} />
+                      <TaskTree
+                        nodes={buildTaskTree(mTasks)}
+                        handlers={handlers}
+                        selectedIds={selectedTaskIds}
+                        onToggleSelection={toggleTaskSelection}
+                      />
                     ) : (
                       <button type="button" className="trow trow-add is-btn" onClick={() => addTask({ projectId, milestoneId: m.id })}>
                         ＋ 这一阶段还没有任务，添加一个
@@ -493,7 +633,12 @@ export function ProjectDetailPage() {
                   </span>
                 </header>
                 <div className="ms-body">
-                  <TaskTree nodes={buildTaskTree(loose)} handlers={handlers} />
+                  <TaskTree
+                    nodes={buildTaskTree(loose)}
+                    handlers={handlers}
+                    selectedIds={selectedTaskIds}
+                    onToggleSelection={toggleTaskSelection}
+                  />
                 </div>
               </section>
             )}

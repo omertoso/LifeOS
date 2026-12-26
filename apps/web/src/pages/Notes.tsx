@@ -8,12 +8,15 @@ import { api } from "../lib/api";
 import type { Note } from "../lib/types";
 import { Button, Chip, EmptyState, Loading, Panel } from "../components/ui";
 import { useStagger } from "../components/motion/Reveal";
+import { useDateSort } from "../components/DateSort";
 import { PageHead } from "../components/layout/PageHead";
+import { EntityLinks } from "../components/EntityLinks";
 
 type View = "inbox" | "archive" | "all";
 
 export function NotesPage() {
   const { message } = App.useApp();
+  const sort = useDateSort("Notes");
   const qc = useQueryClient();
   const [view, setView] = useState<View>("inbox");
   const [q, setQ] = useState("");
@@ -22,6 +25,7 @@ export function NotesPage() {
   const [activeId, setActiveId] = useState<number | null>(null);
   const [draft, setDraft] = useState<{ title: string; tags: string; body: string }>({ title: "", tags: "", body: "" });
   const [creating, setCreating] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
   const list = useStagger<HTMLDivElement>();
 
   useEffect(() => {
@@ -30,14 +34,29 @@ export function NotesPage() {
   }, [q]);
 
   const params = new URLSearchParams();
-  if (view !== "all") params.set("view", view);
+  if (view !== "all" && !searchParams.has("note")) params.set("view", view);
   if (debouncedQ) params.set("q", debouncedQ);
+  if (sort.order !== "default") params.set("order", sort.order);
   if (tag) params.set("tag", tag);
 
   const notes = useQuery({
-    queryKey: ["notes", view, debouncedQ, tag],
+    queryKey: ["notes", view, debouncedQ, tag, searchParams.get("note"), sort.order],
     queryFn: () => api.get<Note[]>(`/notes?${params.toString()}`),
   });
+  useEffect(() => {
+    const requested = searchParams.get("note");
+    if (!requested || !notes.isSuccess) return;
+    const note = notes.data?.find((item) => item.id === Number(requested));
+    if (note) {
+      setView("all");
+      setActiveId(note.id);
+    } else {
+      void message.error("找不到这篇笔记，可能已被删除");
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("note");
+    setSearchParams(next, { replace: true });
+  }, [notes.data, notes.isSuccess, searchParams, setSearchParams]);
   const tags = useQuery({ queryKey: ["note-tags"], queryFn: () => api.get<string[]>("/notes/tags") });
 
   const invalidate = () => {
@@ -112,7 +131,6 @@ export function NotesPage() {
     setDraft({ title, tags: "", body: "" });
   };
 
-  const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
     const draft = searchParams.get("draft");
     if (!draft) return;
@@ -157,6 +175,7 @@ export function NotesPage() {
           onChange={(e) => setQ(e.target.value)}
           style={{ width: 220 }}
         />
+        {sort.control}
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           {(tags.data ?? []).slice(0, 8).map((t) => (
             <button
@@ -290,6 +309,7 @@ export function NotesPage() {
                 style={{ flex: 1, minHeight: 280, marginTop: 10, lineHeight: 1.7 }}
                 maxLength={50000}
               />
+              {active && <EntityLinks sourceType="note" sourceId={active.id} />}
               <div
                 style={{
                   display: "flex",

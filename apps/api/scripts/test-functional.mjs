@@ -9,7 +9,7 @@ const ok = (m) => { pass++; console.log(`  ✓ ${m}`); };
 const ng = (m) => { fail++; console.log(`  ✗ ${m}`); };
 const api = async (p, init) => {
   const r = await fetch(BASE + p, { ...init, headers: { "Content-Type": "application/json" } });
-  if (!r.ok) throw new Error(`${p} HTTP ${r.status}: ${await r.text().slice(0,80)}`);
+  if (!r.ok) throw new Error(`${p} HTTP ${r.status}: ${(await r.text()).slice(0,80)}`);
   return r.json();
 };
 const TS = Date.now();
@@ -35,6 +35,39 @@ const tg2 = await api(`/tasks/${t.id}/toggle`, { method: "POST" });
 const pj = await api("/projects");
 const p = pj.find(x => x.id === proj.id);
 p.taskOpen === 1 && p.taskTotal === 1 ? ok("项目统计未完成任务数正确") : ng(`项目统计错误: ${p.taskDone}/${p.taskTotal}`);
+
+console.log("\n[日历] 跨年取数、项目联动与时间校验");
+const reschedule = (path, body) => api(path, { method: "PATCH", body: JSON.stringify(body) });
+const slot = { startMinute: 540, endMinute: 630 };
+await reschedule(`/tasks/${t.id}`, { dueDay: "2027-01-01", ...slot });
+const range = "?from=2026-12-28&to=2027-01-03";
+const week = await api("/tasks/calendar" + range);
+const timed = week.tasks.find(row => row.id === t.id);
+timed?.startMinute === 540 && timed?.endMinute === 630 && timed?.project?.id === proj.id
+  ? ok("跨年周视图带回时间段和项目") : ng("跨年周视图缺少任务时间或项目");
+const moved = await reschedule(`/tasks/${t.id}`, { dueDay: TODAY });
+moved.startMinute === 540 && moved.endMinute === 630 ? ok("仅改期保留时段") : ng("改期丢失时段");
+const cleared = await reschedule(`/tasks/${t.id}`, { dueDay: null });
+cleared.startMinute === null && cleared.endMinute === null ? ok("取消日期同时清除时段") : ng("无日期任务仍有时段");
+const createEvent = body => api("/calendar-events", { method: "POST", body: JSON.stringify(body) });
+const event = await createEvent({ title: "跨年会议", startDay: "2026-12-31", startMinute: 1425, endMinute: 1440 });
+const oldEvent = await createEvent({ title: "上周会议", startDay: "2026-12-27" });
+const trip = await createEvent({ title: "出行", startDay: "2026-12-27", endDay: "2026-12-28" });
+const events = await api("/calendar-events" + range);
+events.some(e => e.id === event.id && e.endMinute === 1440) && !events.some(e => e.id === oldEvent.id) && events.some(e => e.id === trip.id)
+  ? ok("跨日事项、单日事项与午夜边界正确") : ng("日程范围过滤错误");
+for (const [path, body, method = "POST"] of [
+  ["/tasks", { title: "无日期", ...slot }],
+  ["/tasks", { title: "时间不完整", dueDay: TODAY, startMinute: 0 }],
+  ["/tasks", { title: "倒序时间", dueDay: TODAY, startMinute: 60, endMinute: 45 }],
+  ["/calendar-events", { title: "超长", startDay: TODAY, startMinute: 0, endMinute: 1441 }],
+  [`/calendar-events/${event.id}`, { endDay: "2027-01-01" }, "PATCH"],
+  ["/tasks/calendar?from=2026-12-31&to=2026-12-01", undefined, "GET"],
+]) {
+  const response = await fetch(BASE + path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  response.status === 400 ? ok(`${method} ${path} 拒绝无效时间`) : ng(`应返回 400，实际 ${response.status}`);
+}
+for (const e of [event, oldEvent, trip]) await api("/calendar-events/" + e.id, { method: "DELETE" });
 
 console.log("\n[习惯] 创建 + 打卡 + 取消 + 连击");
 const h = await api("/habits", { method: "POST", body: JSON.stringify({ name: `ft-habit-${TS}`, cadence: "daily" }) });

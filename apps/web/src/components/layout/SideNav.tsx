@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { NAV_MODULES, ROUTE_MODULE, TODAY_ITEM } from "./nav-config";
+import dayjs from "dayjs";
+import { calendarDays, calendarQueries } from "../../lib/calendar";
 import { Logo } from "./Logo";
 
 const STORAGE_KEY = "lifeos.nav.collapsed";
@@ -12,15 +14,15 @@ const STORAGE_KEY = "lifeos.nav.collapsed";
  *
  * queryKey 必须与各页面 useQuery 完全一致（含参数），否则命中不了缓存。
  */
-export const PREFETCH_ROUTES: Record<string, { key: unknown[]; url: string }[]> = {
+export const PREFETCH_ROUTES: Record<string, readonly { key: readonly unknown[]; url: string }[]> = {
   "/": [{ key: ["overview"], url: "/overview/today" }],
   "/tasks": [
-    { key: ["tasks", "open", undefined, undefined], url: "/tasks?view=open" },
+    { key: ["tasks", "open", undefined, undefined, "default"], url: "/tasks?view=open" },
     { key: ["task-tags"], url: "/tasks/tags" },
     // 任务表单的"所属项目 / 里程碑"下拉要用到项目列表
     { key: ["projects"], url: "/projects" },
   ],
-  "/calendar": [{ key: ["tasks-calendar", currentMonthKey()], url: `/tasks/calendar?month=${currentMonthKey()}` }],
+  get "/calendar"() { return calendarQueries(calendarDays(dayjs(), "month")); },
   "/habits": [{ key: ["habits"], url: "/habits" }],
   "/ledger": [{ key: ["ledger-summary", currentMonthKey()], url: `/ledger/summary?month=${currentMonthKey()}` }],
   "/diary": [{ key: ["diary"], url: "/diary" }],
@@ -30,10 +32,11 @@ export const PREFETCH_ROUTES: Record<string, { key: unknown[]; url: string }[]> 
   ],
   "/health": [{ key: ["health"], url: "/health?days=120" }],
   "/monitors": [{ key: ["monitors"], url: "/monitors" }],
+  "/reading": [{ key: ["reading"], url: "/reading" }],
   "/goals": [{ key: ["goals"], url: "/goals" }],
   "/projects": [{ key: ["projects"], url: "/projects" }],
   "/notes": [
-    { key: ["notes", "inbox", "", undefined], url: "/notes?view=inbox" },
+    { key: ["notes", "inbox", "", undefined, null, "default"], url: "/notes?view=inbox" },
     { key: ["note-tags"], url: "/notes/tags" },
   ],
   "/renewals": [{ key: ["renewals"], url: "/renewals" }],
@@ -165,11 +168,12 @@ export function SideNav({
                 </span>
               </button>
 
-              {!isCollapsed && (
-                <div className="nav-mod-body">
+              <div className="nav-mod-body" aria-hidden={isCollapsed}>
+                <div className="nav-mod-items">
                   {m.items.map((it) => (
                     <button
                       key={it.key}
+                      tabIndex={isCollapsed ? -1 : 0}
                       type="button"
                       className={`nav-item nav-item--sub ${current === it.key ? "on" : ""}`}
                       aria-current={current === it.key ? "page" : undefined}
@@ -183,7 +187,7 @@ export function SideNav({
                     </button>
                   ))}
                 </div>
-              )}
+              </div>
             </div>
           );
         })}

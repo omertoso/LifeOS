@@ -50,6 +50,7 @@ export class RenewalsController {
         category: r.category,
         category_label: CATEGORY_LABEL[r.category] ?? r.category,
         dueDay: r.dueDay,
+        createdAt: r.createdAt,
         remindDaysBefore: r.remindDaysBefore,
         cycleDays: r.cycleDays,
         note: r.note,

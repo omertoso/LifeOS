@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, DatePicker, Dropdown, Form, Input, InputNumber, Modal, Popconfirm } from "antd";
 import { CheckOutlined, DeleteOutlined, EditOutlined, MoreOutlined, PauseOutlined, RollbackOutlined } from "@ant-design/icons";
@@ -7,9 +7,12 @@ import dayjs from "dayjs";
 import { api } from "../lib/api";
 import { deadlineLabel } from "../lib/format";
 import type { Goal } from "../lib/types";
-import { Button, Chip, EmptyState, SegBar, SkeletonCards, segFilled } from "../components/ui";
-import { useStagger } from "../components/motion/Reveal";
+import { Button, Chip, EmptyState, SegBar, Segmented, SkeletonCards, segFilled } from "../components/ui";
+import { useCardGrid } from "../components/motion/Reveal";
+import { byDate, useDateSort } from "../components/DateSort";
 import { PageHead } from "../components/layout/PageHead";
+import { EntityLinks } from "../components/EntityLinks";
+import { useSearchParams } from "react-router-dom";
 
 interface GoalFormValues {
   title: string;
@@ -28,14 +31,28 @@ const STAGE_CHIP: Record<GoalStatus, { tone: "yellow" | "green" | "default"; lab
 export function GoalsPage() {
   const { message, modal } = App.useApp();
   const qc = useQueryClient();
+  const sort = useDateSort("Goals");
   const [stageFilter, setStageFilter] = useState<"all" | GoalStatus>("all");
   const [editing, setEditing] = useState<Goal | null>(null);
   const [creating, setCreating] = useState(false);
   const [form] = Form.useForm<GoalFormValues>();
   const [bumpDraft, setBumpDraft] = useState<Record<number, number>>({});
-  const grid = useStagger<HTMLDivElement>();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const goals = useQuery({ queryKey: ["goals"], queryFn: () => api.get<Goal[]>("/goals") });
+
+  useEffect(() => {
+    const focus = searchParams.get("focus");
+    if (!focus || !goals.isSuccess) return;
+    const id = Number(focus);
+    if (goals.data?.some((goal) => goal.id === id)) {
+      setStageFilter("all");
+      requestAnimationFrame(() => document.getElementById(`goal-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("focus");
+    setSearchParams(next, { replace: true });
+  }, [goals.data, goals.isSuccess, searchParams, setSearchParams]);
 
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ["goals"] });
@@ -75,6 +92,7 @@ export function GoalsPage() {
       invalidate();
       void message.success("已删除");
     },
+    onError: (e: Error) => void message.error(e.message),
   });
   /** 菜单里的删除也走确认，避免手滑 */
   const confirmRemove = (g: Goal) =>
@@ -116,7 +134,8 @@ export function GoalsPage() {
     else createGoal.mutate(body);
   };
 
-  const visible = (goals.data ?? []).filter((g) => stageFilter === "all" || g.stage === stageFilter);
+  const visible = byDate(goals.data ?? [], sort.order).filter((g) => stageFilter === "all" || g.stage === stageFilter);
+  const grid = useCardGrid(visible.map(item => item.id));
 
   return (
     <div>
@@ -126,27 +145,20 @@ export function GoalsPage() {
         desc="把大目标拆成小进度，一天天靠近"
         actions={
           <>
-            <div className="seg-ctl">
-              <button type="button" className={stageFilter === "all" ? "on" : undefined} onClick={() => setStageFilter("all")}>
-                全部
-              </button>
-              {GOAL_STATUSES.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className={stageFilter === s ? "on" : undefined}
-                  onClick={() => setStageFilter(s)}
-                >
-                  {GOAL_STATUS_LABEL[s]}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              value={stageFilter}
+              onChange={setStageFilter}
+              options={[{ label: "全部", value: "all" }, ...GOAL_STATUSES.map(value => ({ value, label: GOAL_STATUS_LABEL[value] }))]}
+            />
+            {sort.control}
             <Button variant="primary" onClick={() => openEditor(null)}>新建目标</Button>
           </>
         }
       />
 
-      {goals.isLoading ? (
+      {goals.isError && !goals.data ? (
+        <div className="panel panel-body-pad" role="alert">目标读取失败 · {goals.error.message} <Button onClick={() => void goals.refetch()}>重试</Button></div>
+      ) : goals.isLoading ? (
         <SkeletonCards count={6} />
       ) : visible.length === 0 ? (
         <div className="panel" style={{ marginTop: 14 }}>
@@ -160,7 +172,7 @@ export function GoalsPage() {
             const delta = bumpDraft[g.id] ?? 0;
             const chip = STAGE_CHIP[g.stage];
             return (
-              <article className="card" key={g.id}>
+              <article className="card goal-card" key={g.id} id={`goal-${g.id}`}>
                 <div className="card-head">
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -173,47 +185,49 @@ export function GoalsPage() {
                       </div>
                     )}
                   </div>
-                  <Dropdown
-                    menu={{
-                      items: [
-                        { key: "edit", icon: <EditOutlined />, label: "编辑" },
-                        ...(g.stage === "active"
-                          ? [{ key: "done", icon: <CheckOutlined />, label: "标记达成" }]
-                          : [{ key: "reactivate", icon: <RollbackOutlined />, label: "重新进行" }]),
-                        ...(g.stage !== "archived" ? [{ key: "archive", icon: <PauseOutlined />, label: "搁置" }] : []),
-                        { type: "divider" as const },
-                        { key: "delete", icon: <DeleteOutlined />, label: "删除", danger: true },
-                      ],
-                      onClick: ({ key }) => {
-                        if (key === "edit") openEditor(g);
-                        if (key === "done") updateGoal.mutate({ id: g.id, body: { stage: "done" } });
-                        if (key === "reactivate") updateGoal.mutate({ id: g.id, body: { stage: "active" } });
-                        if (key === "archive") updateGoal.mutate({ id: g.id, body: { stage: "archived" } });
-                        if (key === "delete") confirmRemove(g);
-                      },
-                    }}
-                  >
-                    <Button variant="icon" ariaLabel="更多操作" icon={<MoreOutlined />} />
-                  </Dropdown>
-                  {/* 删除直接摆在卡片上：藏在菜单最底下等于没有 */}
-                  <Popconfirm
-                    title="删除这个目标？"
-                    description="进度记录会一并删除，无法恢复。"
-                    okText="删除"
-                    cancelText="取消"
-                    okButtonProps={{ danger: true }}
-                    onConfirm={() => removeGoal.mutate(g.id)}
-                  >
-                    <Button variant="icon" ariaLabel="删除目标" className="is-danger" icon={<DeleteOutlined />} />
-                  </Popconfirm>
+                  <div className="card-actions">
+                    <Dropdown
+                      menu={{
+                        items: [
+                          { key: "edit", icon: <EditOutlined />, label: "编辑" },
+                          ...(g.stage === "active"
+                            ? [{ key: "done", icon: <CheckOutlined />, label: "标记达成" }]
+                            : [{ key: "reactivate", icon: <RollbackOutlined />, label: "重新进行" }]),
+                          ...(g.stage !== "archived" ? [{ key: "archive", icon: <PauseOutlined />, label: "搁置" }] : []),
+                          { type: "divider" as const },
+                          { key: "delete", icon: <DeleteOutlined />, label: "删除", danger: true },
+                        ],
+                        onClick: ({ key }) => {
+                          if (key === "edit") openEditor(g);
+                          if (key === "done") updateGoal.mutate({ id: g.id, body: { stage: "done" } });
+                          if (key === "reactivate") updateGoal.mutate({ id: g.id, body: { stage: "active" } });
+                          if (key === "archive") updateGoal.mutate({ id: g.id, body: { stage: "archived" } });
+                          if (key === "delete") confirmRemove(g);
+                        },
+                      }}
+                    >
+                      <Button variant="icon" ariaLabel="更多操作" icon={<MoreOutlined />} />
+                    </Dropdown>
+                    {/* 删除直接摆在卡片上：藏在菜单最底下等于没有 */}
+                    <Popconfirm
+                      title="删除这个目标？"
+                      description="进度记录会一并删除，无法恢复。"
+                      okText="删除"
+                      cancelText="取消"
+                      okButtonProps={{ danger: true }}
+                      onConfirm={() => removeGoal.mutate(g.id)}
+                    >
+                      <Button variant="icon" ariaLabel="删除目标" className="is-danger" icon={<DeleteOutlined />} />
+                    </Popconfirm>
+                  </div>
                 </div>
 
                 <div style={{ marginTop: 14 }}>
                   <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 8 }}>
-                    <span className="mono" style={{ fontSize: "var(--fs-2xl)", fontWeight: 500 }}>
-                      {g.progressValue}
+                    <span className="goal-amount">
+                      <b key={g.progressValue}>{g.progressValue.toLocaleString("zh-CN")}</b>
                       <span style={{ fontSize: "var(--fs-md)", color: "var(--text-3)", fontWeight: 400, marginLeft: 6 }}>
-                        / {g.targetValue} {g.unit ?? ""}
+                        / {g.targetValue.toLocaleString("zh-CN")} {g.unit ?? ""}
                       </span>
                     </span>
                     <span className="mono" style={{ color: percent >= 100 ? "var(--green)" : "var(--yellow-ink)" }}>
@@ -222,6 +236,22 @@ export function GoalsPage() {
                   </div>
                   <SegBar filled={segFilled(percent)} />
                 </div>
+
+                {(g.progressHistory?.length ?? 0) > 0 && (
+                  <details style={{ marginTop: 10, fontSize: "var(--fs-xs)", color: "var(--text-3)" }}>
+                    <summary style={{ cursor: "pointer" }}>最近进度 · {g.progressHistory?.length} 条</summary>
+                    <div style={{ display: "grid", gap: 4, marginTop: 7 }}>
+                      {g.progressHistory?.map((entry) => (
+                        <div key={entry.id} style={{ display: "flex", gap: 8, justifyContent: "space-between" }}>
+                          <span>{entry.delta > 0 ? "+" : ""}{entry.delta} → {entry.valueAfter}{g.unit ?? ""}</span>
+                          <span className="mono">{new Date(entry.createdAt).toLocaleDateString()}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
+
+                <EntityLinks sourceType="goal" sourceId={g.id} />
 
                 <div className="card-foot">
                   <span style={{ color: deadline?.urgent ? "var(--orange)" : undefined }}>

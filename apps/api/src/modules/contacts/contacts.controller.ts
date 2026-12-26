@@ -29,6 +29,11 @@ const CreateInteraction = z.object({
   summary: z.string().trim().max(1000).nullish(),
 });
 
+const CreateFollowUp = z.object({
+  title: z.string().trim().min(1, "任务标题不能为空").max(200),
+  dueDay: realDay.nullish(),
+});
+
 /** 天数差与生日计算统一走 @lifeos/shared，避免各处逻辑漂移 */
 
 @Controller("contacts")
@@ -146,6 +151,7 @@ export class ContactsController {
 
   @Delete(":id")
   async remove(@Param("id", ParseIntPipe) id: number) {
+    await this.db.entityLink.deleteMany({ where: { OR: [{ sourceType: "contact", sourceId: id }, { targetType: "contact", targetId: id }] } });
     await this.db.contact.delete({ where: { id } }); // 互动记录级联删除
     return { ok: true };
   }
@@ -159,6 +165,19 @@ export class ContactsController {
     });
     await this.db.contact.update({ where: { id }, data: { lastContactDay: day } });
     return created;
+  }
+
+  /** 把联系人记录里的下一步变成任务，并自动建立联系人 ↔ 任务关联。 */
+  @Post(":id/follow-up")
+  async createFollowUp(@Param("id", ParseIntPipe) id: number, @Body(new ZodPipe(CreateFollowUp)) dto: z.infer<typeof CreateFollowUp>) {
+    await this.db.contact.findUniqueOrThrow({ where: { id } });
+    return this.db.$transaction(async (tx) => {
+      const task = await tx.task.create({ data: { title: dto.title, dueDay: dto.dueDay ?? null } });
+      await tx.entityLink.create({
+        data: { sourceType: "contact", sourceId: id, targetType: "task", targetId: task.id, relation: "related" },
+      });
+      return task;
+    });
   }
 
   @Delete(":id/interactions/:iid")

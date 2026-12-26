@@ -8,13 +8,21 @@ import { ZodPipe } from "../../common/zod.pipe";
 
 /** 备份文件里 data 字段的完整表清单（新增表必须同步这里，否则会漏备份） */
 const TABLES = [
+  "readingPlans",
+  "readingArticles",
+  "readingHighlights",
+  "readingWords",
   "tasks",
+  "taskRecurrences",
+  "calendarEvents",
   "habits",
   "habitChecks",
   "ledgerEntries",
   "diaryEntries",
   "goals",
+  "goalProgress",
   "notes",
+  "entityLinks",
   "projects",
   "milestones",
   "renewals",
@@ -31,13 +39,21 @@ const TABLES = [
 const RestoreDto = z.object({
   mode: z.enum(["replace", "merge"]).default("merge"),
   data: z.object({
+    readingPlans: z.array(z.record(z.unknown())).default([]),
+    readingArticles: z.array(z.record(z.unknown())).default([]),
+    readingHighlights: z.array(z.record(z.unknown())).default([]),
+    readingWords: z.array(z.record(z.unknown())).default([]),
     tasks: z.array(z.record(z.unknown())).default([]),
+    taskRecurrences: z.array(z.record(z.unknown())).default([]),
+    calendarEvents: z.array(z.record(z.unknown())).default([]),
     habits: z.array(z.record(z.unknown())).default([]),
     habitChecks: z.array(z.record(z.unknown())).default([]),
     ledgerEntries: z.array(z.record(z.unknown())).default([]),
     diaryEntries: z.array(z.record(z.unknown())).default([]),
     goals: z.array(z.record(z.unknown())).default([]),
+    goalProgress: z.array(z.record(z.unknown())).default([]),
     notes: z.array(z.record(z.unknown())).default([]),
+    entityLinks: z.array(z.record(z.unknown())).default([]),
     projects: z.array(z.record(z.unknown())).default([]),
     milestones: z.array(z.record(z.unknown())).default([]), // v3 起新增；旧备份文件没有这一项
     renewals: z.array(z.record(z.unknown())).default([]),
@@ -95,13 +111,21 @@ export class BackupService {
   /** 全量导出：单 JSON，含全部业务表。字段名与 Prisma 一致，可直接回灌。 */
   async exportAll() {
     const data = {
+      readingPlans: await this.db.readingPlan.findMany(),
+      readingArticles: await this.db.readingArticle.findMany(),
+      readingHighlights: await this.db.readingHighlight.findMany(),
+      readingWords: await this.db.readingWord.findMany(),
       tasks: await this.db.task.findMany(),
+      taskRecurrences: await this.db.taskRecurrence.findMany(),
+      calendarEvents: await this.db.calendarEvent.findMany(),
       habits: await this.db.habit.findMany(),
       habitChecks: await this.db.habitCheck.findMany(),
       ledgerEntries: await this.db.ledgerEntry.findMany(),
       diaryEntries: await this.db.diaryEntry.findMany(),
       goals: await this.db.goal.findMany(),
+      goalProgress: await this.db.goalProgress.findMany(),
       notes: await this.db.note.findMany(),
+      entityLinks: await this.db.entityLink.findMany(),
       projects: await this.db.project.findMany(),
       milestones: await this.db.milestone.findMany(),
       renewals: await this.db.renewal.findMany(),
@@ -115,7 +139,7 @@ export class BackupService {
       contactInteractions: await this.db.contactInteraction.findMany(),
     };
     return {
-      schemaVersion: 3,
+      schemaVersion: 5,
       exportedAt: new Date().toISOString(),
       app: "LifeOS",
       tables: TABLES,
@@ -274,6 +298,12 @@ export class BackupController {
     if (mode === "replace") {
       // 外键顺序：先删带关联的
       await this.db.$transaction([
+        this.db.readingHighlight.deleteMany(),
+        this.db.readingArticle.deleteMany(),
+        this.db.readingWord.deleteMany(),
+        this.db.readingPlan.deleteMany(),
+        this.db.calendarEvent.deleteMany(),
+        this.db.taskRecurrence.deleteMany(),
         this.db.monitorSample.deleteMany(),
         this.db.monitorItem.deleteMany(),
         this.db.habitCheck.deleteMany(),
@@ -283,7 +313,9 @@ export class BackupController {
         this.db.milestone.deleteMany(),
         this.db.project.deleteMany(),
         this.db.diaryEntry.deleteMany(),
+        this.db.goalProgress.deleteMany(),
         this.db.goal.deleteMany(),
+        this.db.entityLink.deleteMany(),
         this.db.note.deleteMany(),
         this.db.renewal.deleteMany(),
         this.db.lead.deleteMany(),
@@ -295,6 +327,37 @@ export class BackupController {
       ]);
     }
 
+    for (const row of data.readingPlans) {
+      if (mode === "merge" && await this.db.readingPlan.findUnique({ where: { id: 1 } })) continue;
+      await this.db.readingPlan.create({ data: row as never });
+      inserted++;
+    }
+    // 合并时按文章来源匹配，不能把另一份备份的同号批注挂到不同文章上。
+    const articles = new Map<number, number>();
+    for (const row of data.readingArticles) {
+      const { id, ...fields } = row;
+      const found = await this.db.readingArticle.findUnique({ where: { sourceKey: row.sourceKey as string } });
+      if (found) { articles.set(id as number, found.id); continue; }
+      if (mode === "merge" && row.day && await this.db.readingArticle.findUnique({ where: { day: row.day as string } })) continue;
+      const article = await this.db.readingArticle.create({ data: (mode === "merge" ? fields : row) as never });
+      articles.set(id as number, article.id);
+      inserted++;
+    }
+    for (const row of data.readingHighlights) {
+      const articleId = articles.get(row.articleId as number);
+      if (!articleId) continue;
+      const paragraph = row.paragraph as number;
+      if (mode === "merge" && await this.db.readingHighlight.findUnique({ where: { articleId_paragraph: { articleId, paragraph } } })) continue;
+      await this.db.readingHighlight.create({ data: { id: mode === "merge" ? undefined : row.id as number, paragraph, articleId, note: row.note as string } });
+      inserted++;
+    }
+    for (const row of data.readingWords) {
+      if (mode === "merge" && await this.db.readingWord.findUnique({ where: { word: row.word as string } })) continue;
+      const { id, ...fields } = row;
+      await this.db.readingWord.create({ data: (mode === "merge" ? fields : row) as never });
+      inserted++;
+    }
+
     // 顺序：projects / milestones / habits 先于依赖它们的 task、ledger、lead
     for (const row of data.projects) {
       if (mode === "merge" && (await this.db.project.findUnique({ where: { id: row.id as number } }))) continue;
@@ -304,6 +367,16 @@ export class BackupController {
     for (const row of data.milestones) {
       if (mode === "merge" && (await this.db.milestone.findUnique({ where: { id: row.id as number } }))) continue;
       await this.db.milestone.create({ data: (await dropDangling(row, ["projectId"])) as never });
+      inserted++;
+    }
+    for (const row of data.taskRecurrences) {
+      if (mode === "merge" && (await this.db.taskRecurrence.findUnique({ where: { id: row.id as number } }))) continue;
+      await this.db.taskRecurrence.create({ data: (await dropDangling(row, ["projectId", "milestoneId"])) as never });
+      inserted++;
+    }
+    for (const row of data.calendarEvents) {
+      if (mode === "merge" && (await this.db.calendarEvent.findUnique({ where: { id: row.id as number } }))) continue;
+      await this.db.calendarEvent.create({ data: (await dropDangling(row, ["projectId"])) as never });
       inserted++;
     }
     // 习惯先于打卡记录（打卡记录带 habitId 外键）
@@ -336,6 +409,12 @@ export class BackupController {
     for (const row of data.goals) {
       if (mode === "merge" && (await this.db.goal.findUnique({ where: { id: row.id as number } }))) continue;
       await this.db.goal.create({ data: row as never });
+      inserted++;
+    }
+    for (const row of data.goalProgress) {
+      if (mode === "merge" && (await this.db.goalProgress.findUnique({ where: { id: row.id as number } }))) continue;
+      if (!(await this.db.goal.findUnique({ where: { id: row.goalId as number } }))) continue;
+      await this.db.goalProgress.create({ data: row as never });
       inserted++;
     }
     for (const row of data.notes) {
@@ -387,6 +466,23 @@ export class BackupController {
     for (const row of data.contactInteractions) {
       if (mode === "merge" && (await this.db.contactInteraction.findUnique({ where: { id: row.id as number } }))) continue;
       await this.db.contactInteraction.create({ data: (await dropDangling(row, ["contactId"])) as never });
+      inserted++;
+    }
+    const entityExists = async (type: unknown, id: unknown) => {
+      if (typeof id !== "number" || !Number.isInteger(id)) return false;
+      switch (type) {
+        case "project": return Boolean(await this.db.project.findUnique({ where: { id }, select: { id: true } }));
+        case "task": return Boolean(await this.db.task.findUnique({ where: { id }, select: { id: true } }));
+        case "goal": return Boolean(await this.db.goal.findUnique({ where: { id }, select: { id: true } }));
+        case "note": return Boolean(await this.db.note.findUnique({ where: { id }, select: { id: true } }));
+        case "contact": return Boolean(await this.db.contact.findUnique({ where: { id }, select: { id: true } }));
+        default: return false;
+      }
+    };
+    for (const row of data.entityLinks) {
+      if (mode === "merge" && (await this.db.entityLink.findUnique({ where: { id: row.id as number } }))) continue;
+      if (!(await entityExists(row.sourceType, row.sourceId)) || !(await entityExists(row.targetType, row.targetId))) continue;
+      await this.db.entityLink.create({ data: row as never });
       inserted++;
     }
 

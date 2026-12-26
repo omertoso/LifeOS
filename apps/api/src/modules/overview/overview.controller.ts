@@ -18,13 +18,18 @@ export class OverviewController {
     const todayStart = new Date(`${today}T00:00:00`);
     const weekStart = mondayOf(today);
 
-    const [openTasksRaw, openCount, doneToday, overdueCount, habits, monthSums, todayEntries, latestDiary, activeGoals, monitorAlerts, monitorActive, expiringRenewals, inboxNotes, activeProjects, todayHealth, weekHealthSum] =
+    const [openTasksRaw, scheduled, openCount, doneToday, overdueCount, habits, monthSums, todayEntries, latestDiary, activeGoals, monitorAlerts, monitorActive, expiringRenewals, inboxNotes, activeProjects, todayHealth, weekHealthSum] =
       await Promise.all([
         this.db.task.findMany({
           where: { doneAt: null },
           // 今日面板按 今日 / 未来 / 待办 分组展示，取近期到期任务优先。
-          orderBy: [{ dueDay: "asc" }, { createdAt: "desc" }],
+          orderBy: [{ dueDay: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }],
           take: 30,
+        }),
+        this.db.task.findMany({
+          where: { doneAt: null, dueDay: today, startMinute: { not: null } },
+          orderBy: [{ startMinute: "asc" }, { id: "asc" }],
+          take: 8,
         }),
         this.db.task.count({ where: { doneAt: null } }),
         this.db.task.count({ where: { doneAt: { gte: todayStart } } }),
@@ -60,12 +65,14 @@ export class OverviewController {
 
     // priority 是字符串，SQLite 字典序不符合业务顺序，按秩排
     const RANK: Record<string, number> = { high: 0, normal: 1, low: 2 };
-    const openTasks = openTasksRaw
+    const upcoming = openTasksRaw.filter(t => !scheduled.some(item => item.id === t.id))
       .sort(
         (a, b) =>
+          Number(b.dueDay === today) - Number(a.dueDay === today) ||
           (RANK[a.priority] ?? 9) - (RANK[b.priority] ?? 9) || b.createdAt.getTime() - a.createdAt.getTime(),
       )
-      .slice(0, 8);
+      .slice(0, 8 - scheduled.length);
+    const openTasks = [...scheduled, ...upcoming];
 
     const habitItems = habits.map((h) => ({
       id: h.id,
@@ -82,7 +89,8 @@ export class OverviewController {
     // 只拉有生日或有期望频率的行，其余联系人无需参与计算
     const contactRows = await this.db.contact.findMany({
       where: { OR: [{ birthday: { not: null } }, { contactFreqDays: { not: null } }] },
-      include: { interactions: { orderBy: [{ day: "desc" }, { id: "desc" }], take: 1 } },
+      select: { id: true, name: true, birthday: true, contactFreqDays: true, lastContactDay: true,
+        interactions: { orderBy: [{ day: "desc" }, { id: "desc" }], take: 1, select: { day: true } } },
     });
     const contactBirthdays: { id: number; name: string; daysLeft: number }[] = [];
     const contactOverdue: { id: number; name: string; daysSinceContact: number | null }[] = [];

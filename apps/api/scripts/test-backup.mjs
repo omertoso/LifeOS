@@ -28,7 +28,7 @@ console.log("\n[1] 造层级数据");
 const proj = await api("/projects", { method: "POST", body: JSON.stringify({ name: "往返测试项目", nextAction: "验证恢复" }) });
 const ms = await api(`/projects/${proj.id}/milestones`, { method: "POST", body: JSON.stringify({ title: "往返里程碑" }) });
 const parent = await api("/tasks", { method: "POST", body: JSON.stringify({ title: "往返-父任务", projectId: proj.id, milestoneId: ms.id, stage: "doing" }) });
-const sub = await api("/tasks", { method: "POST", body: JSON.stringify({ title: "往返-子任务", parentId: parent.id }) });
+const sub = await api("/tasks", { method: "POST", body: JSON.stringify({ title: "往返-子任务", parentId: parent.id, dueDay: "2026-12-26", startMinute: 0, endMinute: 45 }) });
 const grand = await api("/tasks", { method: "POST", body: JSON.stringify({ title: "往返-孙任务", parentId: sub.id }) });
 await api(`/tasks/${grand.id}/toggle`, { method: "POST" });
 const before = await api(`/projects/${proj.id}`);
@@ -39,7 +39,7 @@ before.project.taskTotal === 3 && before.project.progress === 33 && before.miles
 console.log("\n[2] 导出 → 删项目 → replace 恢复");
 const exp = await api("/backup/export");
 const snap = counts(exp.data);
-exp.schemaVersion === 3 && exp.tables.includes("milestones") ? ok(`导出 schemaVersion=3，含 milestones 表`) : ng("导出结构不对");
+exp.schemaVersion === 5 && ["milestones", "readingArticles", "readingWords", "readingHighlights", "readingPlans"].every(name => exp.tables.includes(name)) ? ok(`导出 schemaVersion=5，含里程碑及阅读数据`) : ng("导出结构不对");
 await api(`/projects/${proj.id}`, { method: "DELETE" });
 const gone = await api(`/tasks/${sub.id}`);
 gone.projectId === null && gone.milestoneId === null ? ok("删项目后任务保留、归属清空") : ng("删项目后任务归属未清空");
@@ -47,6 +47,8 @@ const rep = await api("/backup/restore", { method: "POST", body: JSON.stringify(
 const after = counts((await api("/backup/export")).data);
 JSON.stringify(after) === JSON.stringify(snap) ? ok(`replace 恢复后各表行数一致（任务 ${after.tasks}、里程碑 ${after.milestones}）`) : ng(`行数不一致：${JSON.stringify(snap)} → ${JSON.stringify(after)}`);
 const restored = await api(`/projects/${proj.id}`);
+const scheduled = restored.tasks.find(t => t.id === sub.id);
+scheduled?.startMinute === 0 && scheduled.endMinute === 45 ? ok("恢复任务时间段") : ng("丢失任务时间段");
 const treeOk =
   restored.tasks.find((t) => t.id === grand.id)?.parentId === sub.id &&
   restored.tasks.find((t) => t.id === grand.id)?.projectId === proj.id &&

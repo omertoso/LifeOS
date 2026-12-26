@@ -4,8 +4,11 @@ import { App, AutoComplete, DatePicker, Form, Input, Modal, Select } from "antd"
 import dayjs from "dayjs";
 import { TASK_PRIORITIES, TASK_PRIORITY_LABEL } from "@lifeos/shared";
 import { api } from "../../lib/api";
-import type { Milestone, Project, Task, TaskStage } from "../../lib/types";
+import type { Milestone, Project, Task, TaskStage, TimeSlot } from "../../lib/types";
+import { allDay, timeSlot } from "../../lib/calendar";
+import { TimeField } from "../calendar/TimeField";
 import { Button } from "../ui";
+import { EntityLinks } from "../EntityLinks";
 import { invalidateTaskQueries, useSyncFormOnOpen } from "./useTaskMutations";
 
 /* ═══════════════════════════════════════════════════════════
@@ -212,6 +215,7 @@ interface TaskFormValues {
   priority: (typeof TASK_PRIORITIES)[number];
   tag?: string;
   dueDay?: dayjs.Dayjs | null;
+  slot?: TimeSlot | null;
   stage: TaskStage;
   projectId?: number | null;
   milestoneId?: number | null;
@@ -219,6 +223,8 @@ interface TaskFormValues {
 }
 
 export interface TaskFormDefaults {
+  dueDay?: string;
+  slot?: TimeSlot | null;
   title?: string;
   projectId?: number | null;
   milestoneId?: number | null;
@@ -227,10 +233,21 @@ export interface TaskFormDefaults {
   parent?: Task;
 }
 
+function MoreTaskFields({ compact, children }: { compact: boolean; children: React.ReactNode }) {
+  if (!compact) return <>{children}</>;
+  return (
+    <details className="cal-more-fields">
+      <summary>更多选项 · 上级任务、阶段、优先级、标签、备注</summary>
+      {children}
+    </details>
+  );
+}
+
 export function TaskFormModal({
   open,
   editing,
   defaults,
+  actions,
   /** 候选池：不传则按编辑任务/默认项目去拉项目下的任务 */
   parentCandidates,
   onClose,
@@ -240,6 +257,7 @@ export function TaskFormModal({
   /** null = 新建 */
   editing: Task | null;
   defaults?: TaskFormDefaults;
+  actions?: React.ReactNode;
   parentCandidates?: Task[];
   onClose: () => void;
   onSaved: (task: Task) => void;
@@ -254,7 +272,10 @@ export function TaskFormModal({
   const initMilestoneId = fixedParent ? (fixedParent.milestoneId ?? null) : (editing?.milestoneId ?? defaults?.milestoneId ?? null);
   const initParentId = fixedParent?.id ?? editing?.parentId ?? null;
 
-  const poolProjectId = parentCandidates || fixedParent ? null : initProjectId;
+  const watchProject = Form.useWatch("projectId", form);
+  const watchParent = Form.useWatch("parentId", form);
+  const dueDay = Form.useWatch("dueDay", form);
+  const poolProjectId = parentCandidates || fixedParent ? null : watchProject;
   // 没给候选池时，拉"项目下的全部任务"来选上级
   const pool = useQuery({
     queryKey: ["project-tasks", poolProjectId],
@@ -263,12 +284,21 @@ export function TaskFormModal({
   });
   const candidates = parentCandidates ?? pool.data ?? [];
 
+  const tags = useQuery({
+    queryKey: ["task-tags"],
+    queryFn: () => api.get<string[]>("/tasks/tags"),
+    enabled: open,
+  });
+
+  const calendarCreate = !editing && !!defaults?.dueDay;
+  const initialDay = editing ? editing.dueDay : defaults?.dueDay;
   const initials: TaskFormValues = {
     title: editing?.title ?? defaults?.title ?? "",
     notes: editing?.notes ?? undefined,
     priority: editing?.priority ?? "normal",
     tag: editing?.tag ?? undefined,
-    dueDay: editing?.dueDay ? dayjs(editing.dueDay) : null,
+    dueDay: initialDay ? dayjs(initialDay) : null,
+    slot: editing ? timeSlot(editing) : defaults?.slot ?? null,
     stage: editing?.stage ?? defaults?.stage ?? "todo",
     projectId: initProjectId,
     milestoneId: initMilestoneId,
@@ -277,9 +307,6 @@ export function TaskFormModal({
 
   // 表单实例跨次打开复用，值会留在 store 里；每次打开时按当前任务重填一遍
   useSyncFormOnOpen(open, form, initials, editing?.id ?? `new:${defaults?.parent?.id ?? "task"}`);
-
-  const watchProject = Form.useWatch("projectId", form);
-  const watchParent = Form.useWatch("parentId", form);
 
   const save = useMutation({
     mutationFn: async (v: TaskFormValues) => {
@@ -290,6 +317,7 @@ export function TaskFormModal({
         priority: v.priority,
         tag: v.tag?.trim() || null,
         dueDay: v.dueDay ? v.dueDay.format("YYYY-MM-DD") : null,
+        ...(v.dueDay && v.slot ? v.slot : allDay),
         stage: v.stage,
         // 挂了上级任务：项目与里程碑由后端从父任务继承
         projectId: parentId ? undefined : (v.projectId ?? null),
@@ -301,27 +329,24 @@ export function TaskFormModal({
     onSuccess: (task) => {
       invalidateTaskQueries(qc);
       void message.success(
-        editing ? "已保存" : fixedParent ? `已添加到「${fixedParent.title}」` : task.projectId ? "已创建并归入项目" : "已加入收集箱",
+        editing ? "已保存" : fixedParent ? `已添加到「${fixedParent.title}」` : task.projectId ? "已创建并归入项目" : task.dueDay ? "已加入日历和任务列表" : "已加入收集箱",
       );
       onSaved(task);
     },
     onError: (e: Error) => void message.error(e.message),
   });
 
+  const submit = () => {
+    if (save.isPending) return;
+    void form.validateFields().then(v => save.mutate(v)).catch(() => undefined);
+  };
+
   return (
     <Modal
-      title={editing ? "编辑任务" : fixedParent ? `新建子任务 · ${fixedParent.title}` : "新建任务"}
+      title={calendarCreate ? "新建待办" : editing ? "编辑任务" : fixedParent ? `新建子任务 · ${fixedParent.title}` : "新建任务"}
       open={open}
       onCancel={onClose}
-      onOk={() =>
-        form
-          .validateFields()
-          .then((v) => {
-            if (!v.title.trim()) return;
-            save.mutate(v);
-          })
-          .catch(() => undefined)
-      }
+      onOk={submit}
       okText={editing ? "保存" : "创建"}
       cancelText="取消"
       confirmLoading={save.isPending}
@@ -334,6 +359,7 @@ export function TaskFormModal({
         initialValues={initials}
         preserve={false}
         onValuesChange={(changed) => {
+          if ("dueDay" in changed && !changed.dueDay) form.setFieldValue("slot", null);
           // 换了项目：原来的里程碑与上级任务都不再适用，清掉
           if ("projectId" in changed) form.setFieldsValue({ milestoneId: null, parentId: null });
           // 选了上级任务：项目与里程碑跟随它
@@ -344,8 +370,20 @@ export function TaskFormModal({
         }}
       >
         <Form.Item name="title" label="标题" rules={[{ required: true, whitespace: true, message: "标题不能为空" }]}>
-          <Input placeholder="要做什么？" maxLength={200} autoFocus />
+          <Input placeholder="要做什么？" maxLength={200} autoFocus onPressEnter={event => {
+            if (calendarCreate && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              submit();
+            }
+          }} />
         </Form.Item>
+
+        <div className="cal-date-fields">
+          <Form.Item name="dueDay" label="截止日">
+            <DatePicker style={{ width: "100%" }} placeholder="可选" />
+          </Form.Item>
+          {dueDay && <Form.Item name="slot" label="时间段"><TimeField /></Form.Item>}
+        </div>
 
         <div className="grid grid-cols-2 gap-x-3">
           <Form.Item name="projectId" label="所属项目" extra={fixedParent ? "子任务跟随上级任务" : undefined}>
@@ -356,46 +394,47 @@ export function TaskFormModal({
           </Form.Item>
         </div>
 
-        <div className="grid grid-cols-2 gap-x-3">
-          {fixedParent ? (
-            <Form.Item label="上级任务">
-              <Input value={fixedParent.title} disabled />
+        <MoreTaskFields compact={calendarCreate}>
+          <div className="grid grid-cols-2 gap-x-3">
+            {fixedParent ? (
+              <Form.Item label="上级任务">
+                <Input value={fixedParent.title} disabled />
+              </Form.Item>
+            ) : (
+              <Form.Item
+                name="parentId"
+                label="上级任务"
+                extra={watchParent ? "项目与里程碑跟随上级任务" : "可选：选了就成为它的子任务"}
+              >
+                <ParentField tasks={candidates} selfId={editing?.id ?? null} projectId={watchProject ?? null} />
+              </Form.Item>
+            )}
+            <Form.Item name="stage" label="阶段">
+              <Select
+                options={[
+                  { value: "todo", label: "待办" },
+                  { value: "doing", label: "进行中" },
+                ]}
+              />
             </Form.Item>
-          ) : (
-            <Form.Item
-              name="parentId"
-              label="上级任务"
-              extra={watchParent ? "项目与里程碑跟随上级任务" : "可选：选了就成为它的子任务"}
-            >
-              <ParentField tasks={candidates} selfId={editing?.id ?? null} projectId={watchProject ?? null} />
+          </div>
+
+          <div className="grid grid-cols-2 gap-x-3">
+            <Form.Item name="priority" label="优先级">
+              <Select options={TASK_PRIORITIES.map((p) => ({ value: p, label: TASK_PRIORITY_LABEL[p] }))} />
             </Form.Item>
-          )}
-          <Form.Item name="stage" label="阶段">
-            <Select
-              options={[
-                { value: "todo", label: "待办" },
-                { value: "doing", label: "进行中" },
-              ]}
-            />
-          </Form.Item>
-        </div>
+            <Form.Item name="tag" label="标签">
+              <AutoComplete placeholder="工作 / 生活…" maxLength={20} options={tags.data?.map(value => ({ value }))} />
+            </Form.Item>
+          </div>
 
-        <div className="grid grid-cols-3 gap-x-3">
-          <Form.Item name="priority" label="优先级">
-            <Select options={TASK_PRIORITIES.map((p) => ({ value: p, label: TASK_PRIORITY_LABEL[p] }))} />
+          <Form.Item name="notes" label="备注">
+            <Input.TextArea rows={3} placeholder="补充细节（可选）" maxLength={2000} />
           </Form.Item>
-          <Form.Item name="tag" label="标签">
-            <AutoComplete placeholder="工作 / 生活…" maxLength={20} options={[]} />
-          </Form.Item>
-          <Form.Item name="dueDay" label="截止日">
-            <DatePicker style={{ width: "100%" }} placeholder="可选" />
-          </Form.Item>
-        </div>
-
-        <Form.Item name="notes" label="备注">
-          <Input.TextArea rows={3} placeholder="补充细节（可选）" maxLength={2000} />
-        </Form.Item>
+        </MoreTaskFields>
       </Form>
+      {actions}
+      {editing && <EntityLinks sourceType="task" sourceId={editing.id} />}
     </Modal>
   );
 }

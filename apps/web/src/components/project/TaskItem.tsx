@@ -1,6 +1,8 @@
+import { Link } from "react-router-dom";
+import { timeLabel } from "../../lib/calendar";
 import type { ReactNode } from "react";
 import { DeleteOutlined, EditOutlined, PlusOutlined } from "@ant-design/icons";
-import { Popconfirm } from "antd";
+import { Checkbox, Popconfirm } from "antd";
 import { localDay } from "@lifeos/shared";
 import type { Task, TaskStage } from "../../lib/types";
 import { Button, Check, Chip, Priority } from "../ui";
@@ -24,6 +26,9 @@ export function TaskItem({
   showProject = false,
   showMilestone = false,
   onOpenProject,
+  selectable = false,
+  selected = false,
+  onSelect,
 }: {
   task: Task;
   /** 0 = 顶层；每深一层缩进一档 */
@@ -43,6 +48,9 @@ export function TaskItem({
   showProject?: boolean;
   showMilestone?: boolean;
   onOpenProject?: () => void;
+  selectable?: boolean;
+  selected?: boolean;
+  onSelect?: () => void;
 }) {
   const done = Boolean(task.doneAt);
   const hasSubs = (task.subTotal ?? 0) > 0;
@@ -50,20 +58,27 @@ export function TaskItem({
   const overdue = !done && !!task.dueDay && task.dueDay < today;
 
   return (
-    <div className={`trow ${done ? "is-done" : ""}`} style={{ paddingLeft: 12 + depth * 20 }}>
+    <div className={`trow ${done ? "is-done" : ""}`} style={{ "--depth": depth } as React.CSSProperties}>
       <button
         type="button"
         className={`trow-twist ${hasSubs ? "" : "is-leaf"}`}
         aria-label={hasSubs ? `${expanded ? "收起" : "展开"} ${task.subTotal} 个子任务` : "展开（可添加子任务）"}
+        aria-expanded={expanded}
         disabled={!onToggleExpand}
         onClick={onToggleExpand}
       >
-        {hasSubs ? (expanded ? "▾" : "▸") : "+"}
+        {hasSubs ? (
+          <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
+            <path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" />
+          </svg>
+        ) : "+"}
       </button>
+      {selectable && <Checkbox checked={selected} onChange={onSelect} aria-label={`选择任务：${task.title}`} />}
       <Check checked={done} onChange={() => onToggleDone?.()} label={task.title} />
       <div className="trow-main">
         <div className="trow-line">
-          <span className="row-title">{task.title}</span>
+          {onEdit ? <button type="button" className="row-title" onClick={onEdit}>{task.title}</button> :
+            <span className="row-title">{task.title}</span>}
           {!done && task.stage === "doing" && <Chip tone="blue">进行中</Chip>}
         </div>
         <div className="trow-meta">
@@ -90,10 +105,10 @@ export function TaskItem({
           )}
           {task.tag && <Chip>{task.tag}</Chip>}
           {task.dueDay && (
-            <span className={overdue ? "is-over" : undefined} style={overdue ? { color: "var(--orange)" } : undefined}>
+            <Link to={`/calendar?view=week&date=${task.dueDay}`} className="task-calendar-link" title="在周历中查看" style={overdue ? { color: "var(--orange)" } : undefined}>
               {overdue ? "逾期 " : "截止 "}
-              {task.dueDay.slice(5)}
-            </span>
+              {task.dueDay.slice(5)} {timeLabel(task)}
+            </Link>
           )}
         </div>
       </div>
@@ -143,7 +158,7 @@ export function TaskItem({
 /** 子任务的缩进容器：左侧一道竖线标明归属 */
 export function SubTaskBox({ depth, children }: { depth: number; children: ReactNode }) {
   return (
-    <div className="trow-subs" style={{ marginLeft: 12 + depth * 20 + 6 }}>
+    <div className="trow-subs" style={{ "--depth": depth } as React.CSSProperties}>
       {children}
     </div>
   );
@@ -165,7 +180,7 @@ export function AddSubtaskRow({
   onClose: () => void;
 }) {
   return (
-    <div className="trow trow-add" style={{ paddingLeft: 12 + depth * 20 }}>
+    <div className="trow trow-add" style={{ "--depth": depth } as React.CSSProperties}>
       <span className="trow-plus">＋</span>
       <input
         className="input input--borderless trow-input"

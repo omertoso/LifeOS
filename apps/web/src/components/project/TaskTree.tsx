@@ -11,6 +11,8 @@ export interface TaskTreeHandlers {
   onDelete: (task: Task) => void;
   onAddSubtask: (parent: Task, title: string) => void;
   onOpenProject?: (task: Task) => void;
+  selectedIds?: ReadonlySet<number>;
+  onToggleSelection?: (task: Task) => void;
 }
 
 /**
@@ -25,6 +27,8 @@ export function TaskTree({
   /** 这些任务的上级不在当前列表里，标出出处 */
   orphanParentTitle,
   emptyText = "这里还没有任务",
+  selectedIds,
+  onToggleSelection,
 }: {
   nodes: TaskNode[];
   handlers: TaskTreeHandlers;
@@ -32,6 +36,8 @@ export function TaskTree({
   showMilestone?: boolean;
   orphanParentTitle?: (task: Task) => string | undefined;
   emptyText?: string;
+  selectedIds?: ReadonlySet<number>;
+  onToggleSelection?: (task: Task) => void;
 }) {
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
   const [adding, setAdding] = useState<number | null>(null);
@@ -84,6 +90,9 @@ export function TaskTree({
             showProject={showProject && showChips}
             showMilestone={showMilestone && showChips}
             onOpenProject={openProject ? () => openProject(task) : undefined}
+            selectable={Boolean(onToggleSelection)}
+            selected={selectedIds?.has(task.id) ?? false}
+            onSelect={() => onToggleSelection?.(task)}
           />
           {isOpen && (
             <SubTaskBox depth={depth}>
@@ -102,7 +111,7 @@ export function TaskTree({
                   }}
                 />
               ) : (
-                <button type="button" className="trow trow-add is-btn" style={{ paddingLeft: 12 + (depth + 1) * 20 }} onClick={() => openAdd(task.id)}>
+                <button type="button" className="trow trow-add is-btn" style={{ "--depth": depth + 1 } as React.CSSProperties} onClick={() => openAdd(task.id)}>
                   ＋ 添加子任务
                 </button>
               )}

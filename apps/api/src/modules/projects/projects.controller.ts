@@ -74,7 +74,7 @@ const pct = (done: number, total: number) => (total ? Math.round((done / total) 
 async function aggregate(db: PrismaService, projectId?: number) {
   const where = projectId != null ? { projectId } : {};
   const [tasks, milestones] = await Promise.all([
-    db.task.findMany({ where, select: { id: true, projectId: true, milestoneId: true, doneAt: true, stage: true } }),
+    db.task.findMany({ where: projectId == null ? { projectId: { not: null } } : where, select: { id: true, projectId: true, milestoneId: true, doneAt: true, stage: true } }),
     db.milestone.findMany({ where, select: { id: true, projectId: true, doneAt: true } }),
   ]);
 
@@ -164,15 +164,15 @@ export class ProjectsController {
   async list() {
     const [projects, ledger, agg] = await Promise.all([
       this.db.project.findMany({ orderBy: { createdAt: "desc" } }),
-      this.db.ledgerEntry.findMany({ select: { projectId: true, kind: true, cents: true } }),
+      this.db.ledgerEntry.groupBy({ by: ["projectId", "kind"], where: { projectId: { not: null } }, _sum: { cents: true } }),
       aggregate(this.db),
     ]);
     const money = new Map<number, { income: number; expense: number }>();
     for (const e of ledger) {
       if (e.projectId == null) continue;
       const m = money.get(e.projectId) ?? { income: 0, expense: 0 };
-      if (e.kind === "income") m.income += e.cents;
-      else m.expense += e.cents;
+      if (e.kind === "income") m.income += e._sum.cents ?? 0;
+      else m.expense += e._sum.cents ?? 0;
       money.set(e.projectId, m);
     }
     return projects
@@ -258,6 +258,7 @@ export class ProjectsController {
   @Delete(":id")
   async remove(@Param("id", ParseIntPipe) id: number) {
     await this.requireProject(id);
+    await this.db.entityLink.deleteMany({ where: { OR: [{ sourceType: "project", sourceId: id }, { targetType: "project", targetId: id }] } });
     // 任务与账单上的 projectId 置空（保留记录），任务同时摘掉里程碑；再删项目与它的里程碑
     await this.db.task.updateMany({ where: { projectId: id }, data: { projectId: null, milestoneId: null } });
     await this.db.ledgerEntry.updateMany({ where: { projectId: id }, data: { projectId: null } });

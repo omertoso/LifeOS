@@ -42,6 +42,7 @@ const ROUTES = [
   "/health",
   "/monitors",
   "/goals",
+  "/reading",
   "/projects",
   "/notes",
   "/renewals",
@@ -233,7 +234,7 @@ for (const t of ["light", "dark", "light"]) {
     attr: document.documentElement.getAttribute("data-theme"),
     app: getComputedStyle(document.querySelector(".ant-app")).color,
     title: getComputedStyle(document.querySelector(".page-title")).color,
-    kpi: getComputedStyle(document.querySelector(".kpi-value")).color,
+    field: getComputedStyle(document.querySelector(".field-v")).color,
     bodyBg: getComputedStyle(document.body).backgroundColor,
   })));
 }
@@ -249,10 +250,25 @@ seq.forEach((s, i) => {
   if (s.attr !== e.attr) fail(`第 ${i + 1} 次切换后 data-theme 应为 ${e.attr}，实际 ${s.attr}`);
   if (s.app !== e.text) fail(`第 ${i + 1} 次切换后 .ant-app 根文字色应为 ${e.text}，实际 ${s.app}`);
   if (s.title !== e.text) fail(`第 ${i + 1} 次切换后标题色应为 ${e.text}，实际 ${s.title}`);
-  if (s.kpi !== e.text) fail(`第 ${i + 1} 次切换后 KPI 数值色应为 ${e.text}，实际 ${s.kpi}`);
+  if (s.field !== e.text) fail(`第 ${i + 1} 次切换后首页收支数值色应为 ${e.text}，实际 ${s.field}`);
 });
 if (failures === 0) console.log("  ✓ 三次切换后文字色与背景均无残留");
 
+console.log("\n════ 窄屏与减少动效 ════");
+await page.emulateMedia({ reducedMotion: "reduce" });
+await page.setViewportSize({ width: 360, height: 780 });
+for (const route of ["/", "/tasks", "/projects", "/goals"]) {
+  await page.goto(BASE + route, { waitUntil: "networkidle" });
+  const state = await page.evaluate(() => ({
+    overflow: [...document.querySelectorAll("html, #content, .page-head, .filter-bar, .today-board")].some(
+      el => el.scrollWidth > el.clientWidth + 1,
+    ),
+    moving: document.getAnimations().filter(a => a.effect?.getTiming().duration > 1).length,
+  }));
+  if (state.overflow) fail(route + " 在 360px 下出现横向溢出");
+  if (state.moving) fail(route + " 在减少动效下仍有 " + state.moving + " 个动画");
+}
+if (failures === 0) console.log("  ✓ 4 个页面无横向溢出，减少动效生效");
 await browser.close();
 
 console.log("\n" + "─".repeat(50));

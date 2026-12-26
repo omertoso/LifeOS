@@ -6,6 +6,7 @@ import { api } from "../lib/api";
 import type { Renewal, RenewalCategory } from "../lib/types";
 import { Button, Chip, EmptyState, Loading, Notice, Panel, Row } from "../components/ui";
 import { useStagger } from "../components/motion/Reveal";
+import { byDate, useDateSort } from "../components/DateSort";
 import { PageHead } from "../components/layout/PageHead";
 
 const CATEGORY_OPTIONS: Array<{ value: RenewalCategory; label: string }> = [
@@ -28,6 +29,7 @@ interface RenewalFormValues {
 
 export function RenewalsPage() {
   const { message } = App.useApp();
+  const sort = useDateSort("Renewals");
   const qc = useQueryClient();
   const [editing, setEditing] = useState<Renewal | null>(null);
   const [creating, setCreating] = useState(false);
@@ -107,7 +109,7 @@ export function RenewalsPage() {
         eyebrow="RENEWALS"
         title="到期提醒"
         desc="域名、证书、订阅、合同的续费日都收在这里"
-        actions={<Button variant="primary" onClick={() => openEditor(null)}>新增到期项</Button>}
+        actions={<>{sort.control}<Button variant="primary" onClick={() => openEditor(null)}>新增到期项</Button></>}
       />
 
       {/* 通知菱形：只给真正紧急的 */}
@@ -129,7 +131,7 @@ export function RenewalsPage() {
             <EmptyState code="NO RENEWALS">还没有到期项，把域名和订阅加进来吧</EmptyState>
           ) : (
             <div ref={list.ref} className={list.className}>
-              {rows.map((r) => (
+              {byDate(rows, sort.order).map((r) => (
                 <Row
                   key={r.id}
                   title={r.name}

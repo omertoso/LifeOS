@@ -100,6 +100,7 @@ const I = {
       <circle cx="8" cy="8" r="2.2" />
     </>
   ),
+  reading: <path d="M8 4Q5 2 1.5 3v9Q5 11 8 13q3-2 6.5-1V3Q11 2 8 4v9" />,
   reports: <path d="M2.5 13.5V7M6.5 13.5V3M10.5 13.5V9M14 13.5H1.5" />,
   notes: (
     <>
@@ -182,6 +183,7 @@ export const NAV_MODULES: NavModule[] = [
     icon: icon(I.growth),
     items: [
       { key: "/goals", label: "目标", icon: icon(I.goals) },
+      { key: "/reading", label: "英语阅读", icon: icon(I.reading) },
       { key: "/reports", label: "周报月报", icon: icon(I.reports) },
     ],
   },
@@ -217,6 +219,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   "/health": "健康记录",
   "/monitors": "监控提醒",
   "/goals": "目标进度",
+  "/reading": "英语阅读",
   "/reports": "周报月报",
   "/backup": "数据备份",
   "/notes": "知识库",

@@ -3,42 +3,23 @@
  * 统一时长与缓动来自 tokens.css；所有动效都可用 prefers-reduced-motion 关闭。
  */
 
-/* 入场用一次性动画，避免 transition-delay 留在列表上，拖慢后续悬停和按压。 */
-.reveal:not(.is-in),
-.stagger:not(.is-in) > * {
-  opacity: 0;
-}
+/* 页面在观察器触发前也可阅读。避开父子层叠加淡入，只给列表项一次轻移。 */
 .reveal.is-in {
   animation: panel-in var(--t-base) var(--ease-snap) var(--delay, 0ms) backwards;
 }
 @keyframes panel-in {
-  from {
-    opacity: 0;
-    transform: translateY(7px);
-  }
+  from { opacity: .76; transform: translateY(6px); }
 }
-
-/* 只为前六项错峰，长列表不同时创建上百个动画层。 */
 .stagger.is-in > :nth-child(-n + 6) {
-  animation: item-in 190ms var(--ease) backwards;
+  animation: item-in 220ms var(--ease-snap) backwards;
 }
-.stagger.is-in > *:nth-child(2) {
-  animation-delay: 20ms;
-}
-.stagger.is-in > *:nth-child(3) {
-  animation-delay: 40ms;
-}
-.stagger.is-in > *:nth-child(4) {
-  animation-delay: 60ms;
-}
-.stagger.is-in > :is(:nth-child(5), :nth-child(6)) {
-  animation-delay: 80ms;
-}
+.stagger.is-in > :nth-child(2) { animation-delay: 23ms; }
+.stagger.is-in > :nth-child(3) { animation-delay: 46ms; }
+.stagger.is-in > :nth-child(4) { animation-delay: 69ms; }
+.stagger.is-in > :nth-child(5) { animation-delay: 92ms; }
+.stagger.is-in > :nth-child(6) { animation-delay: 115ms; }
 @keyframes item-in {
-  from {
-    opacity: 0;
-    transform: translateX(-6px);
-  }
+  from { transform: translateY(7px); opacity: .8; }
 }
 
 /* 进度条从 0 展开（配合 .bar-fill 的 --w） */
@@ -61,14 +42,11 @@
   }
 }
 
-/* 列表项移除 */
-.row.is-leaving {
-  opacity: 0;
-  transform: translateX(16px);
-  transition:
-    opacity var(--t-base) var(--ease),
-    transform var(--t-base) var(--ease);
+.today-tasks .row:has(> .cb.on) .row-title {
+  text-decoration: line-through;
+  text-decoration-color: var(--yellow-ink);
 }
+.today-tasks .cb:disabled, .tile:disabled { cursor: progress; }
 
 /* 切页只动标题和定位线，避免整页缩放造成细字失焦。 */
 .view-enter .page-head > :first-child {
@@ -87,7 +65,6 @@
   animation: fx-flash var(--t-base) var(--ease);
 }
 @media (prefers-reduced-motion: reduce) {
-  .reveal:not(.is-in), .stagger:not(.is-in) > * { opacity: 1; }
   .bar-fill { transform: scaleX(var(--w, 0)); }
 }
 
@@ -122,4 +99,28 @@
 .more-arrow:hover,
 *:hover > .more-arrow {
   transform: translateX(3px);
+}
+
+/* 一次切页只给当前导航和标题加定位反馈。 */
+.nav-item.on { animation: nav-focus 230ms var(--ease-snap); }
+@keyframes nav-focus { from { translate: -5px 0; } }
+.nav-mod-head.has-active .nav-mod-label { color: var(--text); }
+.view-enter .page-actions, .view-enter .filter-bar { animation: panel-in 210ms var(--ease); }
+.trow-subs { animation: branch-in 200ms var(--ease-snap); }
+@keyframes branch-in { from { opacity: .65; translate: 0 -5px; } }
+.seg i.f {
+  animation: step-on 260ms var(--ease-snap) backwards;
+  animation-delay: calc(min(10, var(--step, 0)) * 18ms);
+  transform-origin: left;
+}
+@keyframes step-on { from { transform: scaleX(.2); opacity: .4; } }
+.topbar-theme-ic { animation: turn-in 320ms var(--ease-snap); }
+@keyframes turn-in { from { opacity: .3; transform: rotate(-55deg) scale(.7); } }
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root) { animation: none; }
+  ::view-transition-new(root) { animation: theme-in 360ms cubic-bezier(.2,.65,.25,1); mix-blend-mode: normal; }
+  @keyframes theme-in {
+    from { clip-path: circle(0 at calc(100% - 46px) 22px); }
+    to { clip-path: circle(150% at calc(100% - 46px) 22px); }
+  }
 }

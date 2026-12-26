@@ -12,6 +12,8 @@ import "./styles/base.css";
 import "./styles/layout.css";
 import "./styles/components.css";
 import "./styles/motion.css";
+import "./styles/horizon.css";
+import "./styles/calendar.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {

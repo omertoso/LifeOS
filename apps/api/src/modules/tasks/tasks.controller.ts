@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, ParseIntPipe, Patch, Post, Query } from "@nestjs/common";
 import { z } from "zod";
-import { isRealDay } from "@lifeos/shared";
+import { calendarRange, timeFields, validateSlot } from "../../common/calendar";
+import { isRealDay, localDay } from "@lifeos/shared";
 import { TASK_PRIORITIES } from "@lifeos/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 import { ZodPipe } from "../../common/zod.pipe";
@@ -9,6 +10,7 @@ import { TASK_INCLUDE, findTaskView, shapeTask as shape } from "./task-view";
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "日期格式应为 YYYY-MM-DD").refine(isRealDay, "日期不存在");
 
 const CreateTask = z.object({
+  ...timeFields,
   title: z.string().trim().min(1, "标题不能为空").max(200),
   notes: z.string().max(2000).nullish(),
   priority: z.enum(TASK_PRIORITIES).default("normal"),
@@ -21,6 +23,7 @@ const CreateTask = z.object({
 });
 
 const UpdateTask = z.object({
+  ...timeFields,
   title: z.string().trim().min(1).max(200).optional(),
   notes: z.string().max(2000).nullish(),
   priority: z.enum(TASK_PRIORITIES).optional(),
@@ -32,6 +35,13 @@ const UpdateTask = z.object({
   stage: z.enum(["todo", "doing"]).optional(),
 });
 
+const BulkUpdateTask = z.object({
+  ids: z.array(z.number().int().positive()).min(1).max(200),
+  stage: z.enum(["todo", "doing"]).optional(),
+  priority: z.enum(TASK_PRIORITIES).optional(),
+  done: z.boolean().optional(),
+}).refine((value) => value.stage !== undefined || value.priority !== undefined || value.done !== undefined, "至少选择一项批量修改");
+
 const PRIORITY_RANK: Record<string, number> = { high: 0, normal: 1, low: 2 };
 
 /** 字符串优先级在 SQLite 里是字典序（normal < high），按业务秩排 */
@@ -39,25 +49,8 @@ function byPriority(a: { priority: string }, b: { priority: string }): number {
   return (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9);
 }
 
-const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-
 /** 任务树的最大层数（顶层任务算第 1 层）。个人工作台不需要无限深。 */
 const MAX_DEPTH = 6;
-
-/** 本地时区当天的 YYYY-MM-DD */
-function localDay(d: Date = new Date()): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-/** "2026-11" → 该月最后一天的 YYYY-MM-DD */
-function monthEnd(month: string): string {
-  const [y, m] = month.split("-").map(Number) as [number, number];
-  const last = new Date(y, m, 0);
-  return `${y}-${String(m).padStart(2, "0")}-${String(last.getDate()).padStart(2, "0")}`;
-}
 
 @Controller("tasks")
 export class TasksController {
@@ -73,6 +66,7 @@ export class TasksController {
     @Query("tag") tag?: string,
     @Query("projectId") projectId?: string,
     @Query("milestoneId") milestoneId?: string,
+    @Query("order") order?: string,
   ) {
     const where = {
       ...(view === "open" ? { doneAt: null } : {}),
@@ -81,12 +75,20 @@ export class TasksController {
       ...(projectId === "none" ? { projectId: null } : projectId ? { projectId: Number(projectId) } : {}),
       ...(milestoneId ? { milestoneId: Number(milestoneId) } : {}),
     };
+    // 先排序再截取，保证最早创建的工作项也能被找到。
+    const direction = order?.endsWith("Asc") ? "asc" : "desc";
+    const explicit = order === "dueAsc" || order === "dueDesc" || order === "createdAsc"
+      || order === "createdDesc" || order === "updatedAsc" || order === "updatedDesc";
     const rows = await this.db.task.findMany({
       where,
-      orderBy: [{ doneAt: "asc" }, { createdAt: "desc" }],
+      orderBy: !explicit ? [{ doneAt: "asc" }, { createdAt: "desc" }]
+        : order.startsWith("due") ? [{ dueDay: { sort: direction, nulls: "last" } }, { createdAt: "desc" }, { id: "desc" }]
+        : order.startsWith("updated") ? [{ updatedAt: direction }, { id: direction }]
+        : [{ createdAt: direction }, { id: direction }],
       include: TASK_INCLUDE,
       take: 1000,
     });
+    if (explicit) return rows.map(shape);
     return rows.sort((a, b) => {
       const doneDiff = Number(Boolean(a.doneAt)) - Number(Boolean(b.doneAt));
       return doneDiff || byPriority(a, b) || b.createdAt.getTime() - a.createdAt.getTime();
@@ -95,6 +97,7 @@ export class TasksController {
 
   @Post()
   async create(@Body(new ZodPipe(CreateTask)) dto: z.infer<typeof CreateTask>) {
+    validateSlot(dto.dueDay, dto);
     const placement = await this.resolvePlacement(dto);
     const created = await this.db.task.create({
       data: {
@@ -103,6 +106,8 @@ export class TasksController {
         priority: dto.priority,
         tag: dto.tag,
         dueDay: dto.dueDay,
+        startMinute: dto.startMinute,
+        endMinute: dto.endMinute,
         stage: dto.stage,
         ...placement,
       },
@@ -111,34 +116,23 @@ export class TasksController {
     return shape(created);
   }
 
-  /**
-   * 日历月视图：本月设置了 dueDay 的任务（含已完成）+ 全部仍未完成的逾期任务。
-   * 前端按 dueDay 分组铺到月历上；逾期的单独出"批量顺延"横幅。
-   */
   @Get("calendar")
-  async calendar(@Query("month") month?: string) {
-    const m = month && MONTH_RE.test(month) ? month : localDay().slice(0, 7);
-    const start = `${m}-01`;
-    const end = monthEnd(m);
+  async calendar(@Query("month") month?: string, @Query("from") from?: string, @Query("to") to?: string) {
+    const bounds = calendarRange(month, from, to);
     const today = localDay();
-    const rows = await this.db.task.findMany({
-      where: {
-        OR: [
-          { dueDay: { gte: start, lte: end } },
-          { dueDay: { lt: start }, doneAt: null },
-        ],
-      },
-      orderBy: [{ dueDay: "asc" }, { createdAt: "desc" }],
-      include: { project: { select: { id: true, name: true } } },
-      take: 500,
-    });
-    return {
-      month: m,
-      today,
-      bounds: { start, end },
-      tasks: rows,
-      overdueOpen: rows.filter((t) => t.dueDay && t.dueDay < today && !t.doneAt),
-    };
+    const [tasks, overdueOpen] = await Promise.all([
+      this.db.task.findMany({
+        where: { dueDay: { gte: bounds.start, lte: bounds.end } },
+        orderBy: [{ dueDay: "asc" }, { startMinute: "asc" }, { createdAt: "desc" }],
+        include: { project: { select: { id: true, name: true } } },
+      }),
+      this.db.task.findMany({
+        where: { dueDay: { lt: today }, doneAt: null },
+        orderBy: { dueDay: "asc" },
+        select: { id: true, title: true, dueDay: true },
+      }),
+    ]);
+    return { month: bounds.start.slice(0, 7), today, bounds, tasks, overdueOpen };
   }
 
   /** 逾期任务一键顺延到指定日（默认今天），只动未完成的 */
@@ -152,12 +146,32 @@ export class TasksController {
     return { moved: res.count, toDay };
   }
 
+  /** 项目/任务列表批量推进：限制数量，防止误选整库数据。 */
+  @Post("bulk-update")
+  async bulkUpdate(@Body(new ZodPipe(BulkUpdateTask)) dto: z.infer<typeof BulkUpdateTask>) {
+    const ids = [...new Set(dto.ids)];
+    const data = {
+      ...(dto.stage ? { stage: dto.stage } : {}),
+      ...(dto.priority ? { priority: dto.priority } : {}),
+      ...(dto.done !== undefined ? { doneAt: dto.done ? new Date() : null } : {}),
+    };
+    const updated = await this.db.task.updateMany({ where: { id: { in: ids } }, data });
+    return { updated: updated.count };
+  }
+
   @Patch(":id")
   async update(@Param("id", ParseIntPipe) id: number, @Body(new ZodPipe(UpdateTask)) dto: z.infer<typeof UpdateTask>) {
     const current = await this.db.task.findUnique({ where: { id } });
     if (!current) throw new NotFoundException("任务不存在");
 
     const { projectId, milestoneId, parentId, ...fields } = dto;
+
+    // 仅改期时保留时段，撤销日期时一并移除时段。
+    if (fields.dueDay === null && fields.startMinute == null && fields.endMinute == null) {
+      fields.startMinute = fields.endMinute = null;
+    }
+    const next = { ...current, ...fields };
+    validateSlot(next.dueDay, next);
 
     // 归属是否变化：三项里任何一项被显式传入就重新解析
     const placementChanged = projectId !== undefined || milestoneId !== undefined || parentId !== undefined;
@@ -201,6 +215,7 @@ export class TasksController {
 
   @Delete(":id")
   async remove(@Param("id", ParseIntPipe) id: number) {
+    await this.db.entityLink.deleteMany({ where: { OR: [{ sourceType: "task", sourceId: id }, { targetType: "task", targetId: id }] } });
     await this.db.task.delete({ where: { id } }); // 子任务的 parentId 置空，降级为顶层任务
     return { ok: true };
   }
@@ -242,7 +257,15 @@ export class TasksController {
       });
       if (!parent) throw new NotFoundException("上级任务不存在");
 
-      if (existingId != null) {
+      if (existingId == null) {
+        let depth = 2;
+        let cursor = parent.parentId;
+        while (cursor != null) {
+          if (++depth > MAX_DEPTH) throw new BadRequestException(`任务层级最多 ${MAX_DEPTH} 层`);
+          const ancestor = await this.db.task.findUniqueOrThrow({ where: { id: cursor }, select: { parentId: true } });
+          cursor = ancestor.parentId;
+        }
+      } else {
         const all = await this.db.task.findMany({ select: { id: true, parentId: true } });
         const parentOf = new Map(all.map((t) => [t.id, t.parentId]));
         // 向上走：撞到自己就是成环

@@ -9,7 +9,17 @@ export interface ProjectRef {
 /** 任务阶段：doneAt 为空时才有意义（已完成的任务不看 stage） */
 export type TaskStage = "todo" | "doing";
 
-export interface Task {
+export interface TimeSlot {
+  startMinute: number;
+  endMinute: number;
+}
+
+export interface CalendarTime {
+  startMinute?: number | null;
+  endMinute?: number | null;
+}
+
+export interface Task extends CalendarTime {
   id: number;
   title: string;
   notes?: string | null;
@@ -33,13 +43,40 @@ export interface Task {
   updatedAt: string;
 }
 
-/** GET /tasks/calendar 响应：本月铺历任务 + 未完成的逾期任务 */
+/** GET /tasks/calendar 响应：可见日期范围内的任务 + 未完成的逾期任务 */
 export interface TaskCalendar {
   month: string;
   today: string;
   bounds: { start: string; end: string };
   tasks: Task[];
-  overdueOpen: Task[];
+  overdueOpen: Pick<Task, "id" | "title" | "dueDay">[];
+}
+
+export interface CalendarEvent extends CalendarTime {
+  id: number;
+  title: string;
+  kind: "meeting" | "appointment" | "trip" | "other";
+  startDay: string;
+  endDay: string | null;
+  note: string | null;
+  projectId: number | null;
+  project: ProjectRef | null;
+}
+
+export interface TaskRecurrence {
+  id: number;
+  title: string;
+  notes: string | null;
+  priority: "low" | "normal" | "high";
+  tag: string | null;
+  projectId: number | null;
+  project: ProjectRef | null;
+  milestoneId: number | null;
+  milestone: { id: number; title: string } | null;
+  cadence: "daily" | "weekly" | "monthly";
+  interval: number;
+  nextDay: string;
+  active: boolean;
 }
 
 /** 健康记录：一天一行（weightKg 由后端从 weightGrams 换算） */
@@ -142,6 +179,28 @@ export interface Goal {
   stage: "active" | "done" | "archived";
   createdAt: string;
   doneAt?: string | null;
+  progressHistory?: GoalProgress[];
+}
+
+export interface GoalProgress {
+  id: number;
+  delta: number;
+  valueAfter: number;
+  source: "bump" | "manual";
+  createdAt: string;
+}
+
+export type EntityType = "project" | "task" | "goal" | "note" | "contact";
+
+export interface EntityLink {
+  id: number;
+  type: EntityType;
+  entityId: number;
+  title: string;
+  subtitle: string | null;
+  route: string;
+  relation: "related" | "blocks";
+  direction: "incoming" | "outgoing";
 }
 
 export interface OverviewToday {
@@ -273,6 +332,7 @@ export interface MonitorHistory {
 export type ProjectStatus = "idea" | "active" | "paused" | "done";
 
 export interface Project {
+  createdAt: string;
   id: number;
   name: string;
   status: ProjectStatus;
@@ -298,6 +358,7 @@ export interface Project {
 
 /** 里程碑（项目内的阶段）：进度 = 其下任务（含子任务）完成占比 */
 export interface Milestone {
+  createdAt: string;
   id: number;
   projectId: number;
   title: string;
@@ -336,6 +397,7 @@ export interface Note {
 export type RenewalCategory = "domain" | "cert" | "subscription" | "contract" | "account" | "other";
 
 export interface Renewal {
+  createdAt: string;
   id: number;
   name: string;
   category: RenewalCategory;

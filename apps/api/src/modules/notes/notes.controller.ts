@@ -30,7 +30,7 @@ export class NotesController {
    * view=inbox 收件箱 / view=archive 已沉淀 / q=全文检索（标题+正文，调研报告 §6.1-3）
    */
   @Get()
-  list(@Query("view") view?: string, @Query("q") q?: string, @Query("tag") tag?: string) {
+  list(@Query("view") view?: string, @Query("q") q?: string, @Query("tag") tag?: string, @Query("order") order?: string) {
     const where = {
       ...(view === "inbox" ? { inbox: true } : {}),
       ...(view === "archive" ? { inbox: false } : {}),
@@ -46,7 +46,11 @@ export class NotesController {
     };
     return this.db.note.findMany({
       where,
-      orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
+      orderBy: order === "createdAsc" || order === "createdDesc"
+        ? [{ createdAt: order === "createdAsc" ? "asc" : "desc" }, { id: order === "createdAsc" ? "asc" : "desc" }]
+        : order === "updatedAsc" || order === "updatedDesc"
+          ? [{ updatedAt: order === "updatedAsc" ? "asc" : "desc" }, { id: "desc" }]
+          : [{ pinned: "desc" }, { updatedAt: "desc" }],
       take: 200,
     });
   }
@@ -90,6 +94,7 @@ export class NotesController {
 
   @Delete(":id")
   async remove(@Param("id", ParseIntPipe) id: number) {
+    await this.db.entityLink.deleteMany({ where: { OR: [{ sourceType: "note", sourceId: id }, { targetType: "note", targetId: id }] } });
     await this.db.note.delete({ where: { id } });
     return { ok: true };
   }

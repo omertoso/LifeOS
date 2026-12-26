@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, DatePicker, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Select } from "antd";
 import { DeleteOutlined, EditOutlined, PushpinFilled, PushpinOutlined } from "@ant-design/icons";
@@ -9,6 +9,8 @@ import type { Contact, ContactDetail, ContactInteraction, ContactReminders } fro
 import { Button, Chip, EmptyState, KV, Loading, Panel, Row } from "../components/ui";
 import { useStagger } from "../components/motion/Reveal";
 import { PageHead } from "../components/layout/PageHead";
+import { EntityLinks } from "../components/EntityLinks";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 interface ContactFormValues {
   name: string;
@@ -45,6 +47,8 @@ function birthdayLabel(birthday: string): string {
 export function ContactsPage() {
   const { message } = App.useApp();
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [filter, setFilter] = useState<string>("all");
   const [editing, setEditing] = useState<Contact | null>(null);
   const [creating, setCreating] = useState(false);
@@ -63,6 +67,15 @@ export function ContactsPage() {
     queryFn: () => api.get<ContactDetail>(`/contacts/${detailId}`),
     enabled: detailId != null,
   });
+
+  useEffect(() => {
+    const contact = searchParams.get("contact");
+    if (!contact || !contacts.isSuccess) return;
+    setDetailId(Number(contact));
+    const next = new URLSearchParams(searchParams);
+    next.delete("contact");
+    setSearchParams(next, { replace: true });
+  }, [contacts.isSuccess, searchParams, setSearchParams]);
 
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ["contacts"] });
@@ -114,6 +127,16 @@ export function ContactsPage() {
   const removeInteraction = useMutation({
     mutationFn: ({ id, iid }: { id: number; iid: number }) => api.del(`/contacts/${id}/interactions/${iid}`),
     onSuccess: invalidate,
+  });
+  const createFollowUp = useMutation({
+    mutationFn: ({ id, title }: { id: number; title: string }) => api.post<{ id: number }>(`/contacts/${id}/follow-up`, { title }),
+    onSuccess: (task) => {
+      invalidate();
+      setDetailId(null);
+      void message.success("已转成任务，并保留联系人关联");
+      navigate(`/tasks?focusTask=${task.id}`);
+    },
+    onError: (e: Error) => void message.error(e.message),
   });
 
   const openEditor = (c: Contact | null) => {
@@ -408,6 +431,7 @@ export function ContactsPage() {
                   {detail.data.contact.note}
                 </div>
               )}
+              <EntityLinks sourceType="contact" sourceId={detail.data.contact.id} />
             </div>
 
             <div className="drawer-sec">
@@ -452,15 +476,26 @@ export function ContactsPage() {
                       }
                       sub={it.summary ?? undefined}
                       right={
-                        <Popconfirm
-                          title="删除这条互动记录？"
-                          okText="删除"
-                          cancelText="取消"
-                          okButtonProps={{ danger: true }}
-                          onConfirm={() => detailId != null && removeInteraction.mutate({ id: detailId, iid: it.id })}
-                        >
-                          <Button variant="icon" ariaLabel="删除" className="is-danger" icon={<DeleteOutlined />} />
-                        </Popconfirm>
+                        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                          {it.summary?.trim() && (
+                            <Button
+                              size="sm"
+                              onClick={() => detailId != null && createFollowUp.mutate({ id: detailId, title: it.summary!.trim() })}
+                              disabled={createFollowUp.isPending}
+                            >
+                              转为任务
+                            </Button>
+                          )}
+                          <Popconfirm
+                            title="删除这条互动记录？"
+                            okText="删除"
+                            cancelText="取消"
+                            okButtonProps={{ danger: true }}
+                            onConfirm={() => detailId != null && removeInteraction.mutate({ id: detailId, iid: it.id })}
+                          >
+                            <Button variant="icon" ariaLabel="删除" className="is-danger" icon={<DeleteOutlined />} />
+                          </Popconfirm>
+                        </div>
                       }
                     />
                   ))}
