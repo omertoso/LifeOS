@@ -5,7 +5,7 @@
  * 因此这里把圆角与阴影默认收敛掉，避免误用造成风格漂移。
  */
 export default {
-  darkMode: "class",
+  darkMode: ["selector", '[data-theme="dark"]'],
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   corePlugins: {
     // 视觉由组件类接管，禁用容易误用的能力

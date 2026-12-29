@@ -1,0 +1,58 @@
+.review-timeline {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 12px;
+  margin: 12px 0;
+}
+.review-events,
+.review-breakdown {
+  max-height: 310px;
+  overflow: auto;
+  padding: 0 16px 12px;
+}
+.review-filter {
+  padding: 10px 16px;
+  overflow: auto;
+}
+.review-event,
+.review-breakdown > div > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+}
+.review-event + .review-event {
+  border-top: 1px solid var(--line);
+}
+.review-event a {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  flex: 1;
+}
+.review-timeline a,
+.review-breakdown span {
+  overflow-wrap: anywhere;
+}
+.review-timeline a:hover {
+  color: var(--yellow-ink);
+}
+.review-timeline small {
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.review-breakdown small {
+  display: block;
+  margin-top: 14px;
+}
+.review-breakdown span:last-child {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 850px) {
+  .review-timeline {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

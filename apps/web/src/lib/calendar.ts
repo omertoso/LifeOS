@@ -11,10 +11,11 @@ export function calendarDays(date: dayjs.Dayjs, view: CalendarView) {
   return Array.from({ length: view === "month" ? 42 : 7 }, (_, i) => start.add(i, "day"));
 }
 
-export function calendarQueries(days: dayjs.Dayjs[]) {
+export function calendarQueries(days: dayjs.Dayjs[], showTaskRanges = false) {
   const search = "?from=" + dateKey(days[0]!) + "&to=" + dateKey(days[days.length - 1]!);
+  const taskSearch = search + (showTaskRanges ? "&taskDisplay=range" : "");
   return [
-    { key: ["tasks-calendar", search], url: "/tasks/calendar" + search },
+    { key: ["tasks-calendar", taskSearch], url: "/tasks/calendar" + taskSearch },
     { key: ["calendar-events", search], url: "/calendar-events" + search },
   ] as const;
 }

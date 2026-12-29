@@ -923,20 +923,6 @@
 }
 
 /* ══════════ 输入：直角细框 ══════════ */
-.input,
-.textarea {
-  width: 100%;
-  background: var(--bg-2);
-  border: 1px solid var(--line-2);
-  color: var(--text);
-  font-family: var(--f-sans);
-  font-size: var(--fs-md);
-  padding: 7px 10px;
-  outline: none;
-  transition:
-    border-color var(--t-fast) var(--ease),
-    background var(--t-fast) var(--ease);
-}
 /* 行内数字输入（±N）：等宽字体、居中、定宽，与 .btn--sm 等高 */
 .input--num {
   width: 62px;
@@ -951,31 +937,11 @@
   appearance: none;
   margin: 0;
 }
-.input:focus,
-.textarea:focus {
-  border-color: var(--yellow);
-  background: var(--surface);
-}
-.input::placeholder,
-.textarea::placeholder {
-  color: var(--text-4);
-}
 .textarea {
   resize: vertical;
   min-height: 60px;
   line-height: 1.6;
 }
-.input--borderless {
-  background: transparent;
-  border-color: transparent;
-  padding-left: 0;
-  padding-right: 0;
-}
-.input--borderless:focus {
-  background: transparent;
-  border-color: transparent;
-}
-
 /* ══════════ 分段筛选器 ══════════ */
 .seg-ctl {
   display: inline-flex;
@@ -1222,110 +1188,6 @@
   margin: 0 0 8px;
 }
 
-/* ══════════ AntD 组件视觉拉齐（行为层保留，视觉层覆盖） ══════════ */
-.ant-modal .ant-modal-content {
-  background: var(--surface);
-  border: 1px solid var(--line-2);
-  border-radius: 0;
-  box-shadow: none;
-  padding: 0;
-}
-.ant-modal .ant-modal-header {
-  background: var(--surface-2);
-  border-bottom: 1px solid var(--line);
-  padding: 12px 16px;
-  margin: 0;
-}
-.ant-modal .ant-modal-title {
-  font-family: var(--f-display);
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  letter-spacing: var(--ls-label);
-  color: var(--text);
-}
-.ant-modal .ant-modal-body {
-  padding: 16px;
-}
-.ant-modal .ant-modal-footer {
-  border-top: 1px solid var(--line);
-  padding: 12px 16px;
-  margin: 0;
-}
-.ant-modal .ant-modal-close {
-  color: var(--text-3);
-  top: 10px;
-  right: 10px;
-}
-.ant-drawer .ant-drawer-content {
-  background: var(--bg-2);
-}
-.ant-drawer .ant-drawer-header {
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-2);
-  padding: 12px 16px;
-}
-.ant-drawer .ant-drawer-title {
-  color: var(--text);
-  font-family: var(--f-display);
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  letter-spacing: var(--ls-label);
-}
-.ant-drawer .ant-drawer-close {
-  color: var(--text-3);
-}
-.ant-drawer .ant-drawer-body {
-  padding: 18px 16px;
-}
-/* 表单标签用大写窄体 */
-.ant-form-item-label > label {
-  font-family: var(--f-display);
-  font-size: var(--fs-sm);
-  letter-spacing: 0.14em;
-  color: var(--text-3);
-  height: auto;
-}
-.ant-form-item-explain-error {
-  font-size: var(--fs-xs);
-}
-/* 下拉 / 弹层 */
-.ant-select-dropdown,
-.ant-dropdown .ant-dropdown-menu,
-.ant-picker-dropdown .ant-picker-panel-container {
-  background: var(--surface);
-  border: 1px solid var(--line-2);
-  border-radius: 0;
-  box-shadow: 0 12px 32px -12px var(--shadow-strong);
-}
-.ant-select-item,
-.ant-dropdown-menu-item {
-  font-size: var(--fs-md);
-  border-radius: 0;
-}
-.ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
-  background: var(--yellow-bg);
-  color: var(--yellow-ink);
-}
-.ant-popover .ant-popover-inner {
-  background: var(--surface);
-  border: 1px solid var(--line-2);
-  border-radius: 0;
-  box-shadow: none;
-}
-/* 消息提示 */
-.ant-message-notice-content {
-  background: var(--surface-2);
-  border: 1px solid var(--line-2);
-  border-radius: 0;
-  color: var(--text);
-  font-size: var(--fs-md);
-  box-shadow: none;
-}
-/* 确认气泡 */
-.ant-popconfirm .ant-popover-inner {
-  padding: 12px 14px;
-}
-
 /* ═══════════════════════════════════════════════════════════
    项目管理层级：任务行 / 里程碑 / 看板 / 项目头部
    ═══════════════════════════════════════════════════════════ */
@@ -1515,7 +1377,7 @@
 .quick-proj {
   flex-shrink: 0;
 }
-.quick-proj .ant-select {
+.quick-proj .work-select {
   width: 164px;
 }
 @media (max-width: 640px) {
@@ -1526,7 +1388,7 @@
     order: 3;
     flex-basis: 100%;
   }
-  .quick-proj .ant-select {
+  .quick-proj .work-select {
     width: 100%;
   }
   .trow:has(.trow-main) {
@@ -1793,30 +1655,14 @@
     opacity: 1;
   }
 }
-.kb-subs {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin-top: 7px;
-  padding-top: 6px;
-  border-top: 1px dashed var(--line);
-}
-.kb-sub {
-  display: flex;
-  align-items: center;
-  gap: 7px;
+.kb-parent-path {
+  display: block;
+  margin-top: 4px;
   font-size: var(--fs-xs);
-  color: var(--text-2);
-}
-.kb-sub span {
-  min-width: 0;
+  color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.kb-sub.is-done span {
-  text-decoration: line-through;
-  color: var(--text-4);
 }
 @media (max-width: 900px) {
   .kanban {
@@ -1996,7 +1842,7 @@
 @media (max-width: 640px) {
   .trow { padding-left: calc(9px + var(--depth, 0) * 10px); }
   .trow-subs::before { left: calc(12px + var(--depth) * 10px); }
-  .trow:has(> .ant-checkbox-wrapper) { grid-template-columns: auto auto auto minmax(0, 1fr); }
+  .trow:has(> .work-check) { grid-template-columns: auto auto auto minmax(0, 1fr); }
   .trow-main, .trow-line, .trow-meta { max-width: 100%; }
   .trow-meta .chip { max-width: 100%; }
 }
@@ -2030,7 +1876,7 @@
 }
 .project-title, .project-detail-line, .project-stats { display: flex; align-items: center; gap: 10px; }
 .project-title { min-height: 28px; }
-.project-title > .anticon { font-size: 20px; color: var(--yellow-ink); }
+.project-title > .lucide { font-size: 20px; color: var(--yellow-ink); }
 .project-detail-line { justify-content: space-between; margin-block: 18px 12px; }
 .project-detail-line p { margin: 8px 0 0; color: var(--text-2); overflow-wrap: anywhere; }
 .project-note {

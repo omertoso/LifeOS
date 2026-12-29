@@ -1,4 +1,4 @@
-import { Select } from "antd";
+import { Combobox } from "@/components/ui/combobox";
 import { usePersistedState } from "./project/useTaskMutations";
 
 const options = [
@@ -20,7 +20,7 @@ export function useDateSort(view: string) {
     if (item.value.startsWith("due")) return view !== "Notes";
     return true;
   });
-  const control = <Select aria-label="排序方式" style={{ width: 184 }} value={order} onChange={setOrder} options={choices} />;
+  const control = <Combobox aria-label="排序方式" style={{ width: 184 }} value={order} onChange={setOrder} options={choices} />;
   return { order, setOrder, control };
 }
 

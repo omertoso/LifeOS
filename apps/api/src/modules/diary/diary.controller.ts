@@ -1,11 +1,12 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Put, Post, Query } from "@nestjs/common";
+import {recycle} from "../backup/recycle";
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseIntPipe, Put, Post, Query } from "@nestjs/common";
 import { z } from "zod";
 import { MOODS, localDay } from "@lifeos/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 import { ZodPipe } from "../../common/zod.pipe";
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const MONTH_RE = /^\d{4}-\d{2}$/;
+const MONTH_RE = /^[1-9]\d{3}-(0[1-9]|1[012])$/;
 
 const CreateEntry = z.object({
   day: z.string().regex(DAY_RE).optional(),
@@ -25,11 +26,29 @@ const UpdateEntry = z.object({
 export class DiaryController {
   constructor(private readonly db: PrismaService) {}
 
+  @Get("months")
+  async months(){
+    const rows=await this.db.$queryRaw<{month:string}[]>`SELECT DISTINCT substr(day,1,7) AS month FROM "DiaryEntry" ORDER BY month DESC`;
+    return rows.map(r=>r.month).filter(month=>MONTH_RE.test(month));
+  }
+
   /** 日记列表：month 过滤某月，否则返回最近 60 篇 */
   @Get()
-  list(@Query("month") month?: string) {
+  list(@Query("month") month?: string,@Query("page") page?:string) {
+    const where=month&&MONTH_RE.test(month)?{day:{gte:`${month}-01`,lt:nextMonth(month)}}:{};
+    if(page!==undefined){
+      if(!/^[1-9]\d{0,6}$/.test(page)||(month&&!MONTH_RE.test(month)))throw new BadRequestException("页码或月份无效");
+      return this.db.$transaction(async tx=>{
+        const total=await tx.diaryEntry.count({where});
+        const pageSize=60;
+        const current=Math.min(Number(page),Math.max(1,Math.ceil(total/pageSize)));
+        const items=await tx.diaryEntry.findMany({where,orderBy:[{day:"desc"},{id:"desc"}],
+          skip:(current-1)*pageSize,take:pageSize});
+        return {items,total,page:current,pageSize};
+      });
+    }
     return this.db.diaryEntry.findMany({
-      where: month && MONTH_RE.test(month) ? { day: { gte: `${month}-01`, lt: nextMonth(month) } } : {},
+      where,
       orderBy: [{ day: "desc" }, { id: "desc" }],
       take: 60,
     });
@@ -48,8 +67,7 @@ export class DiaryController {
 
   @Delete(":id")
   async remove(@Param("id", ParseIntPipe) id: number) {
-    await this.db.diaryEntry.delete({ where: { id } });
-    return { ok: true };
+    return recycle(this.db,"diary",id);
   }
 }
 

@@ -32,8 +32,8 @@ const sub = await api("/tasks", { method: "POST", body: JSON.stringify({ title: 
 const grand = await api("/tasks", { method: "POST", body: JSON.stringify({ title: "往返-孙任务", parentId: sub.id }) });
 await api(`/tasks/${grand.id}/toggle`, { method: "POST" });
 const before = await api(`/projects/${proj.id}`);
-before.project.taskTotal === 3 && before.project.progress === 33 && before.milestones[0].taskTotal === 3
-  ? ok(`项目 3 项任务、进度 33%、里程碑含 3 项`)
+before.project.taskTotal === 1 && before.project.progress === 100 && before.milestones[0].taskTotal === 1
+  ? ok("项目和里程碑仅统计已完成的末级任务")
   : ng(`造数据后的汇总不对：${JSON.stringify(before.project)} ${JSON.stringify(before.milestones[0])}`);
 
 console.log("\n[2] 导出 → 删项目 → replace 恢复");
@@ -53,7 +53,8 @@ const treeOk =
   restored.tasks.find((t) => t.id === grand.id)?.parentId === sub.id &&
   restored.tasks.find((t) => t.id === grand.id)?.projectId === proj.id &&
   restored.tasks.find((t) => t.id === grand.id)?.milestoneId === ms.id &&
-  restored.project.progress === 33 &&
+  Boolean(restored.tasks.find((t) => t.id === grand.id)?.doneAt) &&
+  restored.project.progress === before.project.progress &&
   restored.tasks.find((t) => t.id === parent.id)?.stage === "doing";
 treeOk ? ok("层级完整回来：孙任务 → 子任务 → 父任务，项目 / 里程碑 / 阶段 / 完成状态都在") : ng(`层级没恢复：${JSON.stringify(restored.tasks.map((t) => [t.title, t.parentId, t.projectId, t.milestoneId]))}`);
 

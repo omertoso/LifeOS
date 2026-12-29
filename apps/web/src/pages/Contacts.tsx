@@ -1,7 +1,11 @@
+import { QueryError } from "../components/ui/query-error";
+import { useFeedback, WorkspaceDialog, Sheet, ConfirmAction } from "@/components/ui/overlays";
+import { DateField, TextInput, Textarea, NumberInput } from "@/components/ui/fields";
+import { Combobox } from "@/components/ui/combobox";
+import { useWorkspaceForm, WorkspaceForm, FormField } from "@/components/ui/form";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, DatePicker, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Select } from "antd";
-import { DeleteOutlined, EditOutlined, PushpinFilled, PushpinOutlined } from "@ant-design/icons";
+import { LucideTrash2, LucidePencil, LucidePin } from "lucide-react";
 import { CONTACT_RELATIONS, INTERACTION_KINDS, INTERACTION_KIND_EMOJI } from "@lifeos/shared";
 import dayjs from "dayjs";
 import { api } from "../lib/api";
@@ -45,7 +49,7 @@ function birthdayLabel(birthday: string): string {
 }
 
 export function ContactsPage() {
-  const { message } = App.useApp();
+  const { message } = useFeedback();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -53,8 +57,8 @@ export function ContactsPage() {
   const [editing, setEditing] = useState<Contact | null>(null);
   const [creating, setCreating] = useState(false);
   const [detailId, setDetailId] = useState<number | null>(null);
-  const [form] = Form.useForm<ContactFormValues>();
-  const [interactionForm] = Form.useForm<InteractionFormValues>();
+  const form = useWorkspaceForm<ContactFormValues>();
+  const interactionForm = useWorkspaceForm<InteractionFormValues>();
   const grid = useStagger<HTMLDivElement>();
 
   const contacts = useQuery({
@@ -171,7 +175,8 @@ export function ContactsPage() {
   };
 
   const submit = async () => {
-    const v = await form.validateFields();
+    const v = await form.validateFields().catch(() => null);
+    if (!v) return;
     const body = {
       name: v.name,
       relation: v.relation,
@@ -189,7 +194,8 @@ export function ContactsPage() {
 
   const submitInteraction = async () => {
     if (detailId == null) return;
-    const v = await interactionForm.validateFields();
+    const v = await interactionForm.validateFields().catch(() => null);
+    if (!v) return;
     addInteraction.mutate({
       id: detailId,
       body: {
@@ -206,9 +212,7 @@ export function ContactsPage() {
   return (
     <div>
       <PageHead
-        eyebrow="CONTACTS"
         title="联系人"
-        desc="重要的人，值得被记得 —— 生日、联系频率、每次聊了什么"
         actions={<Button variant="primary" onClick={() => openEditor(null)}>添加联系人</Button>}
       />
 
@@ -271,7 +275,7 @@ export function ContactsPage() {
         </span>
       </div>
 
-      {contacts.isLoading ? (
+      {contacts.isError && !contacts.data ? <QueryError retry={() => contacts.refetch()} /> : contacts.isLoading ? (
         <Loading label="LOADING CONTACTS" />
       ) : rows.length === 0 ? (
         <div className="panel" style={{ marginTop: 14 }}>
@@ -302,10 +306,10 @@ export function ContactsPage() {
                     variant="icon"
                     ariaLabel="置顶"
                     onClick={() => pin.mutate(c)}
-                    icon={c.pinned ? <PushpinFilled style={{ color: "var(--yellow-ink)" }} /> : <PushpinOutlined />}
+                    icon={c.pinned ? <LucidePin fill="currentColor" style={{ color: "var(--yellow-ink)" }} /> : <LucidePin />}
                   />
-                  <Button variant="icon" ariaLabel="编辑" onClick={() => openEditor(c)} icon={<EditOutlined />} />
-                  <Popconfirm
+                  <Button variant="icon" ariaLabel="编辑" onClick={() => openEditor(c)} icon={<LucidePencil />} />
+                  <ConfirmAction
                     title="删除这个联系人？"
                     description="所有互动记录会一并删除。"
                     okText="删除"
@@ -313,8 +317,8 @@ export function ContactsPage() {
                     okButtonProps={{ danger: true }}
                     onConfirm={() => remove.mutate(c.id)}
                   >
-                    <Button variant="icon" ariaLabel="删除" className="is-danger" icon={<DeleteOutlined />} />
-                  </Popconfirm>
+                    <Button variant="icon" ariaLabel="删除" className="is-danger" icon={<LucideTrash2 />} />
+                  </ConfirmAction>
                 </div>
               </div>
 
@@ -352,7 +356,7 @@ export function ContactsPage() {
         </div>
       )}
 
-      <Modal
+      <WorkspaceDialog
         title={editing ? "编辑联系人" : "添加联系人"}
         open={creating || Boolean(editing)}
         onCancel={() => {
@@ -362,51 +366,50 @@ export function ContactsPage() {
         onOk={() => void submit()}
         okText={editing ? "保存" : "添加"}
         cancelText="取消"
-        destroyOnHidden
         confirmLoading={create.isPending || update.isPending}
       >
-        <Form form={form} layout="vertical">
+        <WorkspaceForm form={form}>
           <div className="grid grid-cols-[1fr_120px] gap-x-3">
-            <Form.Item name="name" label="姓名 / 称呼" rules={[{ required: true, message: "姓名不能为空" }]}>
-              <Input placeholder="怎么称呼对方" maxLength={60} />
-            </Form.Item>
-            <Form.Item name="relation" label="关系">
-              <Select options={CONTACT_RELATIONS.map((r) => ({ value: r, label: r }))} />
-            </Form.Item>
+            <FormField name="name" label="姓名 / 称呼" rules={[{ required: true, message: "姓名不能为空" }]}>
+              <TextInput placeholder="怎么称呼对方" maxLength={60} />
+            </FormField>
+            <FormField name="relation" label="关系">
+              <Combobox options={CONTACT_RELATIONS.map((r) => ({ value: r, label: r }))} />
+            </FormField>
           </div>
           <div className="grid grid-cols-3 gap-x-3">
-            <Form.Item name="phone" label="电话">
-              <Input placeholder="可选" maxLength={40} />
-            </Form.Item>
-            <Form.Item name="wechat" label="微信">
-              <Input placeholder="可选" maxLength={60} />
-            </Form.Item>
-            <Form.Item name="email" label="邮箱">
-              <Input placeholder="可选" maxLength={120} />
-            </Form.Item>
+            <FormField name="phone" label="电话">
+              <TextInput placeholder="可选" maxLength={40} />
+            </FormField>
+            <FormField name="wechat" label="微信">
+              <TextInput placeholder="可选" maxLength={60} />
+            </FormField>
+            <FormField name="email" label="邮箱">
+              <TextInput placeholder="可选" maxLength={120} />
+            </FormField>
           </div>
           <div className="grid grid-cols-2 gap-x-3">
-            <Form.Item name="birthday" label="生日（提醒用）">
-              <DatePicker style={{ width: "100%" }} placeholder="可选" />
-            </Form.Item>
-            <Form.Item name="contactFreqDays" label="期望联系频率（天）">
-              <InputNumber min={1} max={3650} style={{ width: "100%" }} placeholder="30 = 每月一次" />
-            </Form.Item>
+            <FormField name="birthday" label="生日（提醒用）">
+              <DateField style={{ width: "100%" }} placeholder="可选" />
+            </FormField>
+            <FormField name="contactFreqDays" label="期望联系频率（天）">
+              <NumberInput min={1} max={3650} style={{ width: "100%" }} placeholder="30 = 每月一次" />
+            </FormField>
           </div>
-          <Form.Item name="note" label="备注">
-            <Input.TextArea rows={3} maxLength={1000} placeholder="TA 的喜好、忌口、家里几口人…（可选）" />
-          </Form.Item>
-        </Form>
-      </Modal>
+          <FormField name="note" label="备注">
+            <Textarea rows={3} maxLength={1000} placeholder="TA 的喜好、忌口、家里几口人…（可选）" />
+          </FormField>
+        </WorkspaceForm>
+      </WorkspaceDialog>
 
-      <Drawer
+      <Sheet
         title={detail.data?.contact.name ?? "联系人"}
         placement="right"
         width={520}
         open={detailId != null}
         onClose={() => setDetailId(null)}
       >
-        {detail.isLoading || !detail.data ? (
+        {detail.isError && !detail.data ? <QueryError retry={() => detail.refetch()} /> : detail.isLoading || !detail.data ? (
           <Loading label="LOADING" />
         ) : (
           <div>
@@ -436,24 +439,24 @@ export function ContactsPage() {
 
             <div className="drawer-sec">
               <h3 className="drawer-sec-title">记一次互动</h3>
-              <Form form={interactionForm} layout="vertical">
+              <WorkspaceForm form={interactionForm}>
                 <div className="grid grid-cols-[140px_1fr] gap-x-3">
-                  <Form.Item name="day" label="日期" initialValue={dayjs()} rules={[{ required: true }]} className="!mb-2">
-                    <DatePicker style={{ width: "100%" }} allowClear={false} />
-                  </Form.Item>
-                  <Form.Item name="kind" label="方式" initialValue="微信" className="!mb-2">
-                    <Select
+                  <FormField name="day" label="日期" initialValue={dayjs()} rules={[{ required: true }]} className="!mb-2">
+                    <DateField style={{ width: "100%" }} allowClear={false} />
+                  </FormField>
+                  <FormField name="kind" label="方式" initialValue="微信" className="!mb-2">
+                    <Combobox
                       options={INTERACTION_KINDS.map((k) => ({ value: k, label: `${INTERACTION_KIND_EMOJI[k] ?? ""} ${k}` }))}
                     />
-                  </Form.Item>
+                  </FormField>
                 </div>
-                <Form.Item name="summary" label="聊了什么 / 下次要做什么" className="!mb-2">
-                  <Input.TextArea rows={2} maxLength={1000} placeholder="可选" />
-                </Form.Item>
+                <FormField name="summary" label="聊了什么 / 下次要做什么" className="!mb-2">
+                  <Textarea rows={2} maxLength={1000} placeholder="可选" />
+                </FormField>
                 <Button variant="primary" onClick={() => void submitInteraction()} disabled={addInteraction.isPending}>
                   记上
                 </Button>
-              </Form>
+              </WorkspaceForm>
             </div>
 
             <div className="drawer-sec">
@@ -486,15 +489,15 @@ export function ContactsPage() {
                               转为任务
                             </Button>
                           )}
-                          <Popconfirm
+                          <ConfirmAction
                             title="删除这条互动记录？"
                             okText="删除"
                             cancelText="取消"
                             okButtonProps={{ danger: true }}
                             onConfirm={() => detailId != null && removeInteraction.mutate({ id: detailId, iid: it.id })}
                           >
-                            <Button variant="icon" ariaLabel="删除" className="is-danger" icon={<DeleteOutlined />} />
-                          </Popconfirm>
+                            <Button variant="icon" ariaLabel="删除" className="is-danger" icon={<LucideTrash2 />} />
+                          </ConfirmAction>
                         </div>
                       }
                     />
@@ -504,7 +507,7 @@ export function ContactsPage() {
             </div>
           </div>
         )}
-      </Drawer>
+      </Sheet>
     </div>
   );
 }

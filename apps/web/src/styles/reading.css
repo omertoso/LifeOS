@@ -30,6 +30,7 @@
   margin-bottom: 15px;
 }
 .reader-para.marked { background: var(--yellow-bg); border-color: var(--yellow); }
+.reader-para mark { background: var(--yellow-bg); color: var(--text); box-shadow: inset 0 -2px var(--yellow); }
 .reader-margin { position: absolute; top: 3px; left: 3px; display: grid; }
 .reader-para p, .reader-start p, .review-card p, .reader-form p[lang] {
   font: 20px/1.85 Georgia, "Times New Roman", serif;
@@ -60,7 +61,7 @@
 .reader-form label input { margin-top: 6px; }
 .vocab-row { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .vocab-row b { font: bold 21px Georgia, serif; }
-.vocab-row span:not(.anticon) { flex: 1 1 140px; }
+.vocab-row span { flex: 1 1 140px; }
 .review-card { text-align: center; }
 .review-card .reader-tools { justify-content: center; }
 .review-card p, .review-card strong { display: block; max-width: 540px; margin: 18px auto; }

@@ -213,9 +213,11 @@
 }
 @media (max-width: 540px) {
   .cal-date-fields { grid-template-columns: minmax(0, 1fr); }
-  .cal-date-fields .ant-form-item { margin-bottom: 14px; }
+  .cal-date-fields .work-field { margin-bottom: 14px; }
   .cal-cell .cal-add { display: none; }
   .cal-date { width: 100%; }
   .cal-cell.is-today .cal-date { width: 24px; margin-inline: auto; }
   .cal-overdue .notice { padding: 6px 8px; gap: 6px; }
 }
+.cw-hour { scroll-margin: 110px 0 12px 64px; }
+.cw-hour:focus-visible { position: relative; z-index: 3; background-color: var(--yellow-bg); }

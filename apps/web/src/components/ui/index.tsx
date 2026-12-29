@@ -1,4 +1,5 @@
-import { forwardRef, useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { animate } from "motion/mini";
+import { forwardRef, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useReveal } from "../motion/Reveal";
 
 /* ═══════════════════════════════════════════════════════════
@@ -249,7 +250,8 @@ export const Check = forwardRef<HTMLButtonElement, {
   onChange: () => void;
   label?: string;
   busy?: boolean;
-}>(function Check({ checked, onChange, label, busy }, ref) {
+  taskId?: number;
+}>(function Check({ checked, onChange, label, busy, taskId }, ref) {
   return (
     <button
       type="button"
@@ -257,6 +259,8 @@ export const Check = forwardRef<HTMLButtonElement, {
       disabled={busy}
       aria-busy={busy}
       role="checkbox"
+      data-task-check={taskId}
+      onKeyDown={e => { if (e.repeat && e.key === "Enter") e.preventDefault(); }}
       aria-checked={checked}
       aria-label={label}
       className={`cb ${checked ? "on" : ""}`}
@@ -305,14 +309,14 @@ export function Notice({
 export function EmptyState({ code = "NO DATA", children }: { code?: string; children: ReactNode }) {
   return (
     <div className="empty">
-      <div className="empty-code">{code}</div>
+      {code!=="NO DATA" && <div className="empty-code">{code}</div>}
       {children}
     </div>
   );
 }
 
-export function Loading({ label = "LOADING" }: { label?: string }) {
-  return <div className="loading">{label}</div>;
+export function Loading({ label = "加载中" }: { label?: string }) {
+  return <div role="status" className="loading">{label}</div>;
 }
 
 /* ───────── Skeleton：加载占位 ─────────
@@ -391,57 +395,16 @@ export function PageSkeleton({ shape = "cards" }: { shape?: "cards" | "rows" }) 
 }
 
 /* ───────── Buttons ───────── */
-/**
- * 必须 forwardRef：AntD 的 Popconfirm / Popover / Dropdown / Tooltip 需要给
- * children 传 ref 来定位与对齐。若不透传，AntD 会回退到已废弃的 findDOMNode，
- * 在 StrictMode 下产生警告。
- */
-export const Button = forwardRef<
-  HTMLButtonElement,
-  {
-    children?: ReactNode;
-    onClick?: ButtonHTMLAttributes<HTMLButtonElement>["onClick"];
-    variant?: "primary" | "ghost" | "danger" | "icon";
-    icon?: ReactNode;
-    disabled?: boolean;
-    type?: "button" | "submit";
-    className?: string;
-    ariaLabel?: string;
-    title?: string;
-    /** 紧凑尺寸：列表行内的内联操作 */
-    size?: "sm";
-  } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "type" | "disabled" | "className" | "title">
->(function Button(
-  { children, onClick, variant = "ghost", icon, disabled, type = "button", className = "", ariaLabel, title, size, ...rest },
-  ref,
-) {
-  return (
-    <button
-      {...rest}
-      ref={ref}
-      type={type}
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={ariaLabel}
-      title={title}
-      className={`btn btn--${variant} ${size === "sm" ? "btn--sm" : ""} ${className}`.trim()}
-    >
-      {variant === "primary" && <span className="btn-ic">{icon ?? "+"}</span>}
-      {variant !== "primary" && icon}
-      {children}
-    </button>
-  );
-});
-
+export {Button} from "./button";
 /* ───────── Segmented：分段筛选器 ───────── */
 export function Segmented<T extends string>({
   value,
   options,
   onChange,
 }: {
-  value: T;
+  value?: T;
   options: { label: string; value: T }[];
-  onChange: (v: T) => void;
+  onChange?: (v: T) => void;
 }) {
   const group = useRef<HTMLDivElement>(null);
   const previous = useRef<HTMLButtonElement | null>(null);
@@ -453,21 +416,30 @@ export function Segmented<T extends string>({
     const indicator = next.querySelector("i");
     const dx = last.offsetLeft - next.offsetLeft;
     const scale = last.offsetWidth / next.offsetWidth;
-    indicator?.animate?.([
-      { transform: `translateX(${dx}px) scaleX(${scale})` },
-      { transform: "none" },
-    ], { duration: 190, easing: "cubic-bezier(.2,.85,.2,1)" });
+    if (indicator) animate(indicator, { transform: [`translateX(${dx}px) scaleX(${scale})`, "none"] }, { duration: .16, ease: [ .2, .85, .2, 1 ] });
   }, [value]);
   return (
     <div className="seg-ctl seg-switch" role="tablist" ref={group}>
-      {options.map((o) => (
+      {options.map((o, index) => (
         <button
           key={o.value}
+          tabIndex={value === o.value || (index === 0 && !options.some(item => item.value === value)) ? 0 : -1}
+          onKeyDown={event => {
+            if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+            const last = options.length - 1;
+            const target = event.key === "Home" ? 0 : event.key === "End" ? last
+              : event.key === "ArrowLeft" ? (index === 0 ? last : index - 1)
+              : event.key === "ArrowRight" ? (index === last ? 0 : index + 1) : undefined;
+            if (target === undefined) return;
+            event.preventDefault();
+            group.current?.querySelectorAll("button")[target]?.focus();
+            onChange?.(options[target]!.value);
+          }}
           type="button"
           role="tab"
           aria-selected={value === o.value}
           className={value === o.value ? "on" : undefined}
-          onClick={() => onChange(o.value)}
+          onClick={() => onChange?.(o.value)}
         >
           {value === o.value && <i aria-hidden="true" />}
           <span>{o.label}</span>

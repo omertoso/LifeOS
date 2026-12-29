@@ -15,7 +15,38 @@ datasource db {
 /// 任务 —— 收集箱模型：doneAt 为空即未完成，非空即完成时刻。
 /// 层级：项目 → 里程碑 → 任务 → 子任务（parentId 指向上级任务）。
 /// 子任务的 projectId / milestoneId 由后端强制继承父任务，保证整棵树归属一致。
+model Cycle {
+  id        Int       @id @default(autoincrement())
+  projectId Int
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  goal      String
+  startDay  String
+  endDay    String
+  closedAt  DateTime?
+  snapshot  String?
+  tasks     Task[]
+
+  @@index([projectId, startDay])
+}
+
+model TaskDependency {
+  beforeId Int
+  afterId  Int
+  before   Task @relation("BeforeTask", fields: [beforeId], references: [id], onDelete: Cascade)
+  after    Task @relation("AfterTask", fields: [afterId], references: [id], onDelete: Cascade)
+
+  @@id([beforeId, afterId])
+  @@index([afterId])
+}
+
 model Task {
+  startDay String?
+  incoming TaskDependency[] @relation("AfterTask")
+  outgoing TaskDependency[] @relation("BeforeTask")
+  cycleId     Int?
+  cycle       Cycle? @relation(fields: [cycleId], references: [id], onDelete: SetNull)
+  @@index([cycleId])
   id          Int        @id @default(autoincrement())
   title       String
   notes       String?
@@ -59,6 +90,7 @@ model TaskRecurrence {
   interval    Int       @default(1)
   anchorDay   Int
   nextDay     String
+  catchUp     String    @default("all")
   active      Boolean   @default(true)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
@@ -109,6 +141,7 @@ model Milestone {
 
 /// 项目 —— 轻量项目档案：状态 + 下一步 + 入口（调研报告 §6.1-2）
 model Project {
+  cycles        Cycle[]
   id            Int           @id @default(autoincrement())
   name          String
   status        String        @default("active") // idea | active | paused | done
@@ -171,6 +204,7 @@ model LedgerEntry {
 
 /// 知识笔记 —— 一等模块：收件箱 / 标签 / Markdown 正文（调研报告 §6.1-3）
 model Note {
+  reportKey String? @unique
   id        Int      @id @default(autoincrement())
   title     String
   body      String
@@ -207,6 +241,9 @@ model Renewal {
   dueDay           String // YYYY-MM-DD
   remindDaysBefore Int      @default(30)
   cycleDays        Int? // 周期性年付等：完成后 +cycleDays 顺延
+  calendarPeriod   String?
+  anchorDay        Int?
+  completedAt      DateTime?
   note             String?
   createdAt        DateTime @default(now())
 
@@ -257,11 +294,14 @@ model DiaryEntry {
 
 /// 目标 —— 进度条模型，progressValue 达到 targetValue 即视为达成
 model Goal {
+  objective String?
   id            Int       @id @default(autoincrement())
   title         String
   why           String?
-  targetValue   Int       @default(100)
-  progressValue Int       @default(0)
+  targetValue   Float     @default(100)
+  progressValue Float     @default(0)
+  baseline      Float?
+  precision     Int       @default(0)
   unit          String? // 本 / km / 元 …
   deadline      String? // YYYY-MM-DD
   stage         String    @default("active") // active | done | archived
@@ -275,8 +315,8 @@ model GoalProgress {
   id         Int      @id @default(autoincrement())
   goalId     Int
   goal       Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
-  delta      Int
-  valueAfter Int
+  delta      Float
+  valueAfter Float
   source     String   @default("bump") // bump | manual
   createdAt  DateTime @default(now())
 
@@ -405,18 +445,25 @@ model ContactInteraction {
 
 /// 单用户的每日英语计划，按服务器本地时间投递。
 model ReadingPlan {
-  id          Int       @id @default(1)
+  id          Int       @id @default(autoincrement())
+  label       String    @default("英语积累")
   url         String
   hour        Int       @default(8)
   enabled     Boolean   @default(true)
   lastAttempt DateTime?
   lastError   String?
+  mode        String @default("daily")
+  readerMode  String @default("study")
+  lastSuccess DateTime?
   updatedAt   DateTime  @updatedAt
+  receipts    ReadingReceipt[]
 }
 
 model ReadingArticle {
   id         Int                @id @default(autoincrement())
-  day        String?            @unique // 试读没有投递日期
+  day        String? // 试读没有投递日期
+  planId     Int?
+  @@unique([planId, day])
   sourceKey  String             @unique
   title      String
   source     String
@@ -425,6 +472,23 @@ model ReadingArticle {
   bookmark   Int                @default(0)
   readAt     DateTime?
   highlights ReadingHighlight[]
+  receipts ReadingReceipt[]
+  wordContexts ReadingWordContext[]
+  @@index([day, id])
+}
+
+model ReadingReceipt {
+  id Int @id @default(autoincrement())
+  planId Int
+  plan ReadingPlan @relation(fields:[planId],references:[id],onDelete:Cascade)
+  articleId Int
+  article ReadingArticle @relation(fields:[articleId],references:[id],onDelete:Cascade)
+  receivedDay String?
+  dailySlot String?
+  @@unique([planId, articleId])
+  @@unique([planId, dailySlot])
+  @@index([articleId])
+  @@index([receivedDay])
 }
 
 model ReadingHighlight {
@@ -433,8 +497,10 @@ model ReadingHighlight {
   article   ReadingArticle @relation(fields: [articleId], references: [id], onDelete: Cascade)
   paragraph Int
   note      String
+  startOffset Int @default(-1)
+  endOffset Int @default(-1)
 
-  @@unique([articleId, paragraph])
+  @@unique([articleId, paragraph, startOffset, endOffset])
 }
 
 model ReadingWord {
@@ -444,6 +510,34 @@ model ReadingWord {
   context    String
   level      Int    @default(0)
   nextReview String
+  contexts ReadingWordContext[]
 
   @@index([nextReview])
+}
+
+model ReadingWordContext {
+  id Int @id @default(autoincrement())
+  wordId Int
+  word ReadingWord @relation(fields:[wordId],references:[id],onDelete:Cascade)
+  articleId Int
+  article ReadingArticle @relation(fields:[articleId],references:[id],onDelete:Cascade)
+  paragraph Int
+  offset Int
+  text String
+  @@unique([wordId,articleId,paragraph,offset])
+  @@index([articleId])
+}
+
+model RenewalHook {
+  id Int @id
+  url String
+  lastError String?
+  sentAt DateTime?
+  receiptMode String @default("http")
+}
+
+model RenewalDelivery {
+  key String @id
+  sentAt DateTime @default(now())
+  status String @default("sent")
 }

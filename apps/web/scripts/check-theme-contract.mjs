@@ -4,7 +4,7 @@
  * 守住两类回归：
  *   1. 颜色硬编码：styles/*.css 里不允许出现写死的 rgba/hex 颜色，
  *      否则深浅主题切换时必然有一边失效。
- *   2. 文字色继承：会被 AntD reset 注入默认色的元素，必须显式声明 color。
+ *   2. 文字色继承：会被 浏览器 reset 注入默认色的元素，必须显式声明 color。
  *
  * 运行：node scripts/check-theme-contract.mjs
  */
@@ -17,7 +17,7 @@ const STYLES_DIR = join(dirname(fileURLToPath(import.meta.url)), "../src/styles"
 /** 允许出现颜色的文件：只有 tokens.css 定义色板，其余必须引用变量 */
 const COLOR_SOURCE_FILES = new Set(["tokens.css"]);
 
-/** 必须显式声明 color 的选择器（会被 AntD reset 污染的标题与数值类） */
+/** 必须显式声明 color 的选择器（会被 浏览器 reset 污染的标题与数值类） */
 const REQUIRE_COLOR = [
   ".page-title",
   ".panel-title",
@@ -86,7 +86,7 @@ for (const sel of REQUIRE_COLOR) {
     continue;
   }
   if (!/\bcolor\s*:/.test(m[2])) {
-    fail(`${sel} 未声明 color，会继承 AntD 默认色`);
+    fail(`${sel} 未声明 color，会继承 浏览器 默认色`);
   } else {
     pass(`${sel} 已声明 color`);
   }

@@ -23,7 +23,9 @@ import { CalendarEventsModule } from "./modules/calendar-events/calendar-events.
 
 @Module({
   imports: [
-    ScheduleModule.forRoot(),
+    ScheduleModule.forRoot(process.env.LIFEOS_DISABLE_SCHEDULES === "1"
+      ? { intervals: false, timeouts: false, cronJobs: false }
+      : {}),
     PrismaModule,
     OverviewModule,
     TasksModule,

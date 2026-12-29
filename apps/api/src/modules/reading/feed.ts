@@ -74,20 +74,26 @@ function plain(html: string) {
 
 export function parseArticles(xml: string, base: URL) {
   const doc = parseDocument(xml, { xmlMode: true, lowerCaseTags: true });
+  const supported = doc.children.some(el => el.type === "tag" && "name" in el &&
+    ["rss","feed","rdf:rdf"].includes(el.name));
+  if (!supported) throw new Error("不是 RSS 或 Atom 格式");
   const entries = DomUtils.findAll(el => el.name === "item" || el.name === "entry", doc.children).slice(0, 100);
   const source = plain(DomUtils.getText(DomUtils.getElementsByTagName("title", doc.children, true, 1))).slice(0, 120) || base.hostname;
   return entries.flatMap(item => {
     const field = (tag: string) => DomUtils.textContent(DomUtils.getElementsByTagName(tag, item.children, false, 1)).trim();
     const title = plain(field("title")).slice(0, 300);
     const body = plain(field("content:encoded") || field("content") || field("description") || field("summary")).slice(0, 50_000);
-    if (!title || !/[a-z]{2,}/i.test(body)) return [];
+    if (!title) return [];
     const href = DomUtils.getElementsByTagName("link", item.children, false)
       .find(link => !link.attribs.rel || link.attribs.rel === "alternate")?.attribs.href || field("link");
     let url: string | null = null;
     if (href && URL.canParse(href, base.href)) {
       const link = new URL(href, base);
-      if (["https:", "http:"].includes(link.protocol) && !link.username && !link.password) url = link.href;
+      if (["https:", "http:"].includes(link.protocol) && !link.username && !link.password) {
+        url = link.href;
+      }
     }
+    if(!body&&!url)return [];
     const key = url || [base.hostname, field("guid") || field("id") || title].join("/");
     const sourceKey = createHash("sha256").update(key).digest("hex");
     return [{ title, source, body, url, sourceKey, published: Date.parse(field("pubdate") || field("published") || field("updated")) || 0 }];

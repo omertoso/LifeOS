@@ -1,7 +1,10 @@
+import { QueryError } from "../components/ui/query-error";
+import { useFeedback, WorkspaceDialog } from "@/components/ui/overlays";
+import { TextInput, Switch, NumberInput } from "@/components/ui/fields";
+import { useWorkspaceForm, WorkspaceForm, FormField } from "@/components/ui/form";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Form, Input, InputNumber, Modal, Switch } from "antd";
-import { CloudDownloadOutlined, MinusOutlined, PlusOutlined, SettingOutlined } from "@ant-design/icons";
+import { LucideCloudDownload, LucideMinus, LucidePlus, LucideSettings } from "lucide-react";
 import { EXERCISE_KINDS, HEALTH_GOALS } from "@lifeos/shared";
 import dayjs from "dayjs";
 import { api } from "../lib/api";
@@ -106,11 +109,11 @@ function DayBars({
 }
 
 export function HealthPage() {
-  const { message } = App.useApp();
+  const { message } = useFeedback();
   const qc = useQueryClient();
   const today = todayStr();
   const [sourceOpen, setSourceOpen] = useState(false);
-  const [sourceForm] = Form.useForm<SourceFormValues>();
+  const sourceForm = useWorkspaceForm<SourceFormValues>();
 
   const logs = useQuery({ queryKey: ["health"], queryFn: () => api.get<HealthLog[]>("/health?days=120") });
   const source = useQuery({ queryKey: ["health-source"], queryFn: () => api.get<HealthSource>("/health/source") });
@@ -177,7 +180,8 @@ export function HealthPage() {
   };
 
   const submitSource = async () => {
-    const v = await sourceForm.validateFields();
+    const v = await sourceForm.validateFields().catch(() => null);
+    if (!v) return;
     saveSource.mutate({
       url: v.url ?? null,
       weightPath: v.weightPath ?? null,
@@ -231,22 +235,20 @@ export function HealthPage() {
   return (
     <div>
       <PageHead
-        eyebrow="HEALTH"
         title="健康记录"
-        desc="每天一行：体重、运动、睡眠。手动记，或者接手表的 JSON 接口自动采集"
         actions={
           <>
             {src?.enabled && <Chip tone="green">自动采集中</Chip>}
             {src?.lastError && <Chip tone="red" >上次同步失败</Chip>}
-            <Button variant="ghost" onClick={() => fetchNow.mutate()} disabled={fetchNow.isPending} icon={<CloudDownloadOutlined />}>
+            <Button variant="ghost" onClick={() => fetchNow.mutate()} disabled={fetchNow.isPending} icon={<LucideCloudDownload />}>
               立即同步
             </Button>
-            <Button variant="ghost" onClick={openSourceEditor} icon={<SettingOutlined />}>数据源</Button>
+            <Button variant="ghost" onClick={openSourceEditor} icon={<LucideSettings />}>数据源</Button>
           </>
         }
       />
 
-      {logs.isLoading ? (
+      {logs.isError && !logs.data ? <QueryError retry={() => logs.refetch()} /> : logs.isLoading ? (
         <Loading label="LOADING HEALTH" />
       ) : (
         <>
@@ -268,8 +270,8 @@ export function HealthPage() {
                 )}
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 12 }}>
-                <Button variant="icon" ariaLabel="体重减 0.1" onClick={() => patchToday({ weightKg: round1((draft.weightKg ?? 70) - 0.1) })} icon={<MinusOutlined />} />
-                <InputNumber
+                <Button variant="icon" ariaLabel="体重减 0.1" onClick={() => patchToday({ weightKg: round1((draft.weightKg ?? 70) - 0.1) })} icon={<LucideMinus />} />
+                <NumberInput
                   value={draft.weightKg ?? undefined}
                   min={20}
                   max={400}
@@ -279,7 +281,7 @@ export function HealthPage() {
                   onBlur={() => draft.weightKg != null && patchToday({ weightKg: draft.weightKg })}
                   onPressEnter={() => draft.weightKg != null && patchToday({ weightKg: draft.weightKg })}
                 />
-                <Button variant="icon" ariaLabel="体重加 0.1" onClick={() => patchToday({ weightKg: round1((draft.weightKg ?? 70) + 0.1) })} icon={<PlusOutlined />} />
+                <Button variant="icon" ariaLabel="体重加 0.1" onClick={() => patchToday({ weightKg: round1((draft.weightKg ?? 70) + 0.1) })} icon={<LucidePlus />} />
               </div>
             </article>
 
@@ -295,8 +297,8 @@ export function HealthPage() {
                 </span>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 12 }}>
-                <Button variant="icon" ariaLabel="运动减 5 分钟" onClick={() => patchToday({ exerciseMinutes: Math.max(0, (draft.exerciseMinutes ?? 0) - 5) })} icon={<MinusOutlined />} />
-                <InputNumber
+                <Button variant="icon" ariaLabel="运动减 5 分钟" onClick={() => patchToday({ exerciseMinutes: Math.max(0, (draft.exerciseMinutes ?? 0) - 5) })} icon={<LucideMinus />} />
+                <NumberInput
                   value={draft.exerciseMinutes ?? undefined}
                   min={0}
                   max={1440}
@@ -306,7 +308,7 @@ export function HealthPage() {
                   onBlur={() => draft.exerciseMinutes != null && patchToday({ exerciseMinutes: draft.exerciseMinutes })}
                   onPressEnter={() => draft.exerciseMinutes != null && patchToday({ exerciseMinutes: draft.exerciseMinutes })}
                 />
-                <Button variant="icon" ariaLabel="运动加 5 分钟" onClick={() => patchToday({ exerciseMinutes: (draft.exerciseMinutes ?? 0) + 5 })} icon={<PlusOutlined />} />
+                <Button variant="icon" ariaLabel="运动加 5 分钟" onClick={() => patchToday({ exerciseMinutes: (draft.exerciseMinutes ?? 0) + 5 })} icon={<LucidePlus />} />
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 10 }}>
                 {EXERCISE_KINDS.map((k) => (
@@ -339,7 +341,7 @@ export function HealthPage() {
                 )}
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 12 }}>
-                <InputNumber
+                <NumberInput
                   value={sleepHours ?? undefined}
                   min={0}
                   max={24}
@@ -349,7 +351,7 @@ export function HealthPage() {
                   onBlur={() => draft.sleepMinutes != null && patchToday({ sleepMinutes: draft.sleepMinutes })}
                   onPressEnter={() => draft.sleepMinutes != null && patchToday({ sleepMinutes: draft.sleepMinutes })}
                 />
-                <Input
+                <TextInput
                   placeholder="23:40–07:10"
                   value={draft.sleepWindow ?? undefined}
                   maxLength={40}
@@ -417,48 +419,47 @@ export function HealthPage() {
         </>
       )}
 
-      <Modal
+      <WorkspaceDialog
         title="健康数据源 · JSON 接口"
         open={sourceOpen}
         onCancel={() => setSourceOpen(false)}
         onOk={() => void submitSource()}
         okText="保存"
         cancelText="取消"
-        destroyOnHidden
         confirmLoading={saveSource.isPending}
       >
         <p style={{ margin: "0 0 14px", fontSize: "var(--fs-xs)", color: "var(--text-3)", lineHeight: 1.7 }}>
           填一个返回 JSON 的 http(s) 地址（比如手表 App 的开放接口），再用点路径取值；每天会自动同步一次。
         </p>
-        <Form form={sourceForm} layout="vertical">
-          <Form.Item name="url" label="数据地址" rules={[{ required: true, message: "填一个返回 JSON 的 http(s) 地址" }]}>
-            <Input placeholder="https://api.example.com/wearables/today" />
-          </Form.Item>
+        <WorkspaceForm form={sourceForm}>
+          <FormField name="url" label="数据地址" rules={[{ required: true, message: "填一个返回 JSON 的 http(s) 地址" }]}>
+            <TextInput placeholder="https://api.example.com/wearables/today" />
+          </FormField>
           <div className="grid grid-cols-2 gap-x-3">
-            <Form.Item name="weightPath" label="体重路径（kg）" initialValue="weightKg">
-              <Input placeholder="weightKg" />
-            </Form.Item>
-            <Form.Item name="exercisePath" label="运动路径（分钟）" initialValue="exerciseMinutes">
-              <Input placeholder="exerciseMinutes" />
-            </Form.Item>
-            <Form.Item name="sleepPath" label="睡眠路径（分钟）" initialValue="sleepMinutes">
-              <Input placeholder="sleepMinutes" />
-            </Form.Item>
-            <Form.Item name="deepSleepPath" label="深睡占比路径（%）">
-              <Input placeholder="deepSleepPct（可选）" />
-            </Form.Item>
+            <FormField name="weightPath" label="体重路径（kg）" initialValue="weightKg">
+              <TextInput placeholder="weightKg" />
+            </FormField>
+            <FormField name="exercisePath" label="运动路径（分钟）" initialValue="exerciseMinutes">
+              <TextInput placeholder="exerciseMinutes" />
+            </FormField>
+            <FormField name="sleepPath" label="睡眠路径（分钟）" initialValue="sleepMinutes">
+              <TextInput placeholder="sleepMinutes" />
+            </FormField>
+            <FormField name="deepSleepPath" label="深睡占比路径（%）">
+              <TextInput placeholder="deepSleepPct（可选）" />
+            </FormField>
           </div>
-          <Form.Item name="enabled" label="自动采集（每天一次）" valuePropName="checked">
+          <FormField name="enabled" label="自动采集（每天一次）" valuePropName="checked">
             <Switch />
-          </Form.Item>
+          </FormField>
           {src?.lastFetchedAt && (
             <div className="mono" style={{ fontSize: "var(--fs-xs)", color: "var(--text-3)" }}>
               上次同步：{dayjs(src.lastFetchedAt).format("MM-DD HH:mm")}
               {src.lastError ? ` · 失败：${src.lastError}` : " · 成功"}
             </div>
           )}
-        </Form>
-      </Modal>
+        </WorkspaceForm>
+      </WorkspaceDialog>
     </div>
   );
 }

@@ -31,3 +31,11 @@ export function calendarRange(month?: string, from?: string, to?: string) {
   const last = new Date(Number(key.slice(0, 4)), Number(key.slice(5)), 0).getDate();
   return { start: key + "-01", end: key + "-" + last };
 }
+
+// Shift both ends by the same number of civil days, independent of DST.
+export function translateDay(day:string,from:string,to:string){
+ const date=new Date(Date.parse(day)+Date.parse(to)-Date.parse(from));
+ if(!Number.isFinite(date.getTime()) || date.getUTCFullYear()<1 || date.getUTCFullYear()>9999)
+   throw new BadRequestException("平移日期超出范围");
+ return date.toISOString().slice(0,10);
+}

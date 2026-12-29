@@ -270,3 +270,19 @@ html[data-theme="light"] {
   --sun-night: #fafdff;
   --haze-night: #8ca9cd;
 }
+
+/* 工作台尺寸和交互语义 */
+:root {
+  --control-h: 34px;
+  --radius-control: 5px;
+  --radius-pane: 7px;
+  --ring: var(--yellow-ink);
+  --float-shadow: 0 12px 42px -12px var(--shadow-strong);
+  --scrim: rgba(7, 10, 14, .56);
+  --action-ink: #17191b;
+  --control-bg: color-mix(in srgb, var(--bg-2) 74%, var(--surface));
+  --pane-bg: color-mix(in srgb, var(--surface) 86%, var(--bg));
+}
+@media (pointer:coarse), (max-width:640px) {
+  :root { --control-h: 42px; }
+}

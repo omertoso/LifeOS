@@ -14,20 +14,32 @@ import "./styles/components.css";
 import "./styles/motion.css";
 import "./styles/horizon.css";
 import "./styles/calendar.css";
+import "./styles/workbench.css";
+import "./styles/desk.css";
+import "./styles/planning.css";
+import "./styles/navigation.css";
+import "./styles/workflow.css";
+import { ApiError } from "./lib/api";
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 15_000 },
+    queries: {
+      retry: (count, error) => count < 1 && (!(error instanceof ApiError) || error.status >= 500),
+      refetchOnWindowFocus: false, staleTime: 15_000,
+    },
   },
 });
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      {/* ThemeProvider 位于最外层，统一驱动 <html data-theme>、ConfigProvider 与 AntdApp */}
       <ThemeProvider>
         <App />
       </ThemeProvider>
     </QueryClientProvider>
   </React.StrictMode>,
 );
+
+try {
+ if(localStorage.getItem("lifeos.preferences.sync"))void import("./lib/sync").then(m=>m.start())
+} catch { /* Storage is optional in private browsing. */ }

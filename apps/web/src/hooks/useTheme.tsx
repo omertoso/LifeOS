@@ -22,7 +22,7 @@ function readInitialTheme(): ThemeMode {
 }
 
 /**
- * 全局主题上下文：把 <html data-theme>、CSS token、AntD ConfigProvider、
+ * 全局主题上下文：把 <html data-theme>、CSS token、
  * 以及所有组件内的字体色绑定到同一份 mode 状态，杜绝切换时不同步。
  */
 export function ThemeProvider({ children }: { children: ReactNode }) {

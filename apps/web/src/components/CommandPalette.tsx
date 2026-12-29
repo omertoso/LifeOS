@@ -1,7 +1,11 @@
+import { QueryError } from "./ui/query-error";
+import { useFeedback, WorkspaceDialog } from "@/components/ui/overlays";
+import { TextInput } from "@/components/ui/fields";
+import { EmptyState } from "@/components/ui/index";
+import { NAV_MODULES, PINNED } from "./layout/nav-config";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Empty, Input, Modal, Spin, Tag, Typography, type InputRef } from "antd";
-import { SearchOutlined } from "@ant-design/icons";
+import { LucideLoaderCircle, LucideSearch } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import type { SearchHit, SearchResult } from "../lib/types";
@@ -10,7 +14,7 @@ import type { SearchHit, SearchResult } from "../lib/types";
 const GROUP_ICON: Record<string, string> = {
   tasks: "✓",
   notes: "✎",
-  contacts: "☺",
+  reading: "✎",
   diary: "☷",
   ledger: "¥",
   projects: "▣",
@@ -18,28 +22,11 @@ const GROUP_ICON: Record<string, string> = {
   goals: "◎",
   habits: "↻",
   renewals: "⏰",
-  leads: "◈",
 };
 
 /** 快捷导航：没输入关键词时展示 */
-const QUICK_NAV: { label: string; route: string }[] = [
-  { label: "今日", route: "/" },
-  { label: "任务", route: "/tasks" },
-  { label: "日历", route: "/calendar" },
-  { label: "习惯", route: "/habits" },
-  { label: "项目", route: "/projects" },
-  { label: "目标", route: "/goals" },
-  { label: "记账", route: "/ledger" },
-  { label: "日记", route: "/diary" },
-  { label: "健康", route: "/health" },
-  { label: "监控", route: "/monitors" },
-  { label: "知识库", route: "/notes" },
-  { label: "联系人", route: "/contacts" },
-  { label: "线索", route: "/leads" },
-  { label: "到期提醒", route: "/renewals" },
-  { label: "周报月报", route: "/reports" },
-  { label: "数据备份", route: "/backup" },
-];
+const QUICK_NAV = [...PINNED, ...NAV_MODULES.flatMap(group => group.items)]
+  .map(({label, key}) => ({label, route:key}));
 
 type HashMode = "create" | "open" | "weight" | "renewal";
 
@@ -50,15 +37,14 @@ const HASH_COMMANDS: { hash: string; aliases: string[]; label: string; mode: Has
   { hash: "习惯", aliases: [], label: "习惯", mode: "create", route: "/habits" },
   { hash: "目标", aliases: [], label: "目标", mode: "create", route: "/goals" },
   { hash: "日记", aliases: [], label: "日记", mode: "create", route: "/diary" },
-  { hash: "联系人", aliases: [], label: "联系人", mode: "create", route: "/contacts" },
-  { hash: "线索", aliases: [], label: "线索", mode: "create", route: "/leads" },
   { hash: "到期", aliases: ["提醒"], label: "到期提醒", mode: "renewal", route: "/renewals" },
   { hash: "健康", aliases: ["体重"], label: "健康", mode: "weight", route: "/health" },
   { hash: "今日", aliases: [], label: "今日", mode: "open", route: "/" },
   { hash: "日历", aliases: [], label: "日历", mode: "open", route: "/calendar" },
   { hash: "监控", aliases: [], label: "监控", mode: "open", route: "/monitors" },
   { hash: "记账", aliases: [], label: "记账", mode: "open", route: "/ledger" },
-  { hash: "周报", aliases: ["月报"], label: "周报月报", mode: "open", route: "/reports" },
+  { hash: "回收站", aliases: ["恢复"], label:"回收站",mode:"open",route:"/backup?recycle=1" },
+  { hash: "周报", aliases: ["月报","季报","年报","复盘"], label: "周报月报", mode: "open", route: "/reports" },
   { hash: "备份", aliases: [], label: "数据备份", mode: "open", route: "/backup" },
 ];
 
@@ -69,7 +55,7 @@ type PaletteAction = {
   /** 回车先把输入补成这条命令，等你写完内容再执行 */
   fill?: string;
   route?: string;
-  create?: "note" | "task" | "project" | "habit" | "goal" | "diary" | "contact" | "lead" | "renewal" | "weight";
+  create?: "note" | "task" | "project" | "habit" | "goal" | "diary" | "renewal" | "weight";
   payload?: string;
 };
 
@@ -152,8 +138,6 @@ function createKind(cmd: (typeof HASH_COMMANDS)[number]): PaletteAction["create"
   if (cmd.hash === "习惯") return "habit";
   if (cmd.hash === "目标") return "goal";
   if (cmd.hash === "日记") return "diary";
-  if (cmd.hash === "联系人") return "contact";
-  if (cmd.hash === "线索") return "lead";
   return undefined;
 }
 
@@ -166,11 +150,13 @@ function todayStamp(): string {
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { message } = App.useApp();
-  const inputRef = useRef<InputRef>(null);
+  const { message } = useFeedback();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState("");
   const [debounced, setDebounced] = useState("");
   const [cursor, setCursor] = useState(0);
+  const results = useRef<HTMLDivElement>(null);
+  useEffect(() => { results.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:"nearest"}); }, [cursor]);
   const [running, setRunning] = useState(false);
 
   useEffect(() => {
@@ -190,15 +176,21 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const searching = q.trim().length > 0;
   const actions = useMemo(() => hashActions(q), [q]);
   const result = useQuery({
-    queryKey: ["search", debounced],
-    queryFn: () => api.get<SearchResult>(`/search?q=${encodeURIComponent(debounced)}`),
+    queryKey: ["search", "workbench", debounced],
+    queryFn: () => api.get<SearchResult>(`/search?scope=workbench&q=${encodeURIComponent(debounced)}`),
     enabled: open && debounced.length > 0 && actions == null,
   });
 
+  const groups=useMemo(()=>{
+    const query=debounced.toLowerCase()
+    const matches=[...QUICK_NAV,{label:"回收站",route:"/backup?recycle=1"}].filter(n=>query&&(n.label+" "+n.route+" "+(n.route==="/reports"?"季报 年报 周期复盘":"")).toLowerCase().includes(query))
+    const nav=matches.map((n,id)=>({id,title:n.label,type:"page",label:"导航",route:n.route,subtitle:"打开页面"}))
+    return [...(result.data?.groups??[]),...(nav.length?[{type:"page",label:"导航",items:nav}]:[])]
+  },[result.data,debounced])
   /** 扁平化命中列表，供上下键移动。# 命令单独成一组可选项。 */
   const flat: SearchHit[] = useMemo(
-    () => (actions ? [] : (result.data?.groups ?? []).flatMap((g) => g.items)),
-    [actions, result.data],
+    () => (actions ? [] : groups.flatMap((g) => g.items)),
+    [actions, groups],
   );
   const actionKey = actions?.map((item) => item.key).join("|") ?? "";
 
@@ -217,7 +209,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       // 选中功能后光标留在句子末尾，接着写内容，不用再点一次输入框
       requestAnimationFrame(() => {
         inputRef.current?.focus();
-        inputRef.current?.input?.setSelectionRange(next.length, next.length);
+        inputRef.current?.setSelectionRange(next.length, next.length);
       });
       return;
     }
@@ -240,6 +232,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229 || (e.repeat && e.key === "Enter")) return;
     const max = actions ? actions.length : searching ? flat.length : QUICK_NAV.length;
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -254,7 +247,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         if (action) void runAction(action);
       } else if (searching) {
         const hit = flat[cursor];
-        if (hit) go(hit.route);
+        if (hit && debounced===q.trim()) go(hit.route);
       } else {
         const nav = QUICK_NAV[cursor];
         if (nav) go(nav.route);
@@ -263,11 +256,10 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   };
 
   return (
-    <Modal
+    <WorkspaceDialog
       open={open}
       onCancel={onClose}
       footer={null}
-      destroyOnHidden
       afterOpenChange={(opened) => {
         if (opened) inputRef.current?.focus();
       }}
@@ -280,24 +272,24 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         className="flex items-center gap-2 px-4 py-3"
         style={{ borderBottom: "1px solid var(--line)" }}
       >
-        <SearchOutlined style={{ color: "var(--yellow-ink)" }} />
-        <Input
+        <LucideSearch style={{ color: "var(--yellow-ink)" }} />
+        <TextInput
           ref={inputRef}
-          variant="borderless"
-          autoFocus
-          placeholder="# 列出功能，↑↓ 选择，回车后接着写。例：#笔记 内容"
+          variant="borderless" role="combobox" aria-label="搜索与命令" aria-expanded={open} aria-controls="palette-options"
+          aria-activedescendant={(actions?.length ?? (searching ? flat.length : QUICK_NAV.length)) > cursor ? "command-" + cursor : undefined}
+          placeholder="搜索工作台，输入 # 查看命令"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={onKeyDown}
           style={{ fontSize: 14, color: "var(--text)" }}
         />
-        {result.isFetching && <Spin size="small" />}
-        <Typography.Text className="shrink-0 text-[11px]" style={{ color: "var(--text-3)" }}>
+        {result.isFetching && <LucideLoaderCircle size={16} className="animate-spin"/>}
+        <span className="shrink-0 text-[11px]" style={{ color: "var(--text-3)" }}>
           ESC
-        </Typography.Text>
+        </span>
       </div>
 
-      <div className="max-h-[420px] overflow-auto px-2 py-2">
+      <div ref={results} id="palette-options" role="listbox" aria-label="搜索结果" className="max-h-[420px] overflow-auto px-2 py-2">
         {!searching ? (
           <>
             <div className="px-2 pb-1 text-[11px]" style={{ color: "var(--text-3)" }}>快捷导航</div>
@@ -308,7 +300,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => go(nav.route)}
-                  onMouseEnter={() => setCursor(i)}
+                  id={"command-"+i} role="option" aria-selected={cursor===i} onMouseEnter={() => setCursor(i)}
                   className="px-2.5 py-1.5 text-[13px] transition"
                   style={
                     cursor === i
@@ -331,7 +323,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => void runAction(action)}
-                    onMouseEnter={() => setCursor(i)}
+                    id={"command-"+i} role="option" aria-selected={cursor===i} onMouseEnter={() => setCursor(i)}
                     className="flex w-full items-start gap-2.5 px-2 py-2 text-left"
                     style={{ background: active ? "var(--yellow-bg)" : "transparent", color: "var(--text)" }}
                   >
@@ -347,14 +339,14 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
               );
             })}
           </ul>
-        ) : result.isLoading ? (
+        ) : result.isError ? <QueryError retry={()=>result.refetch()}/> : result.isLoading ? (
           <div className="py-12 text-center">
-            <Spin />
+            <LucideLoaderCircle size={16} className="animate-spin"/>
           </div>
         ) : flat.length === 0 ? (
-          <Empty className="py-10" image={Empty.PRESENTED_IMAGE_SIMPLE} description={`没找到和「${debounced}」有关的内容`} />
+          <EmptyState>{`没找到和「${debounced}」有关的内容`}</EmptyState>
         ) : (
-          (result.data?.groups ?? []).map((g) => (
+          groups.map((g) => (
             <div key={g.type} className="mb-2">
               <div className="px-2 pb-1 text-[11px]" style={{ color: "var(--text-3)" }}>
                 {g.label} · {g.items.length}
@@ -369,7 +361,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                         type="button"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => go(hit.route)}
-                        onMouseEnter={() => setCursor(idx)}
+                        id={"command-"+idx} role="option" aria-selected={active} onMouseEnter={() => setCursor(idx)}
                         className="flex w-full items-start gap-2.5 px-2 py-2 text-left transition"
                         style={{
                           background: active ? "var(--yellow-bg)" : "transparent",
@@ -392,7 +384,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                             </span>
                           )}
                         </span>
-                        <Tag className="!m-0 shrink-0 text-[11px]">{hit.label}</Tag>
+                        <span className="work-tag shrink-0 text-[11px]">{hit.label}</span>
                       </button>
                     </li>
                   );
@@ -402,7 +394,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
           ))
         )}
       </div>
-    </Modal>
+    </WorkspaceDialog>
   );
 }
 
@@ -429,14 +421,6 @@ async function createFromPalette(kind: NonNullable<PaletteAction["create"]>, pay
   }
   if (kind === "diary") {
     await api.post("/diary", { body: payload, heading: payload.slice(0, 40) });
-    return;
-  }
-  if (kind === "contact") {
-    await api.post("/contacts", { name: payload });
-    return;
-  }
-  if (kind === "lead") {
-    await api.post("/leads", { name: payload });
     return;
   }
   if (kind === "weight") {

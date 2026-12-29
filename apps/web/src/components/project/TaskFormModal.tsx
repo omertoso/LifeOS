@@ -1,10 +1,15 @@
-import { useMemo, useState } from "react";
+import { TaskLearning } from "./TaskLearning";
+import { TaskCycleHistory } from "./TaskCycleHistory";
+import { useFeedback, WorkspaceDialog } from "@/components/ui/overlays";
+import { AutoComplete, DateField, TextInput, Textarea } from "@/components/ui/fields";
+import { Combobox } from "@/components/ui/combobox";
+import { useWorkspaceForm, useFieldValue, WorkspaceForm, FormField } from "@/components/ui/form";
+import { useRef, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, AutoComplete, DatePicker, Form, Input, Modal, Select } from "antd";
 import dayjs from "dayjs";
 import { TASK_PRIORITIES, TASK_PRIORITY_LABEL } from "@lifeos/shared";
 import { api } from "../../lib/api";
-import type { Milestone, Project, Task, TaskStage, TimeSlot } from "../../lib/types";
+import type { Milestone, Project, ProjectTransferImpact, Task, TaskStage, TimeSlot } from "../../lib/types";
 import { allDay, timeSlot } from "../../lib/calendar";
 import { TimeField } from "../calendar/TimeField";
 import { Button } from "../ui";
@@ -13,19 +18,21 @@ import { invalidateTaskQueries, useSyncFormOnOpen } from "./useTaskMutations";
 
 /* ═══════════════════════════════════════════════════════════
    归属选择器：下拉底部带"就地新建"，不必离开任务表单去别处建项目 / 里程碑
-   （value / onChange 由 Form.Item 注入，所以声明为可选）
+   （value / onChange 由 FormField 注入，所以声明为可选）
    ═══════════════════════════════════════════════════════════ */
 
 export function ProjectField({
+  id,
   value,
   onChange,
   disabled,
 }: {
+  id?: string;
   value?: number | null;
   onChange?: (id: number | null) => void;
   disabled?: boolean;
 }) {
-  const { message } = App.useApp();
+  const { message } = useFeedback();
   const qc = useQueryClient();
   const [draft, setDraft] = useState("");
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api.get<Project[]>("/projects") });
@@ -43,7 +50,8 @@ export function ProjectField({
   });
 
   return (
-    <Select
+    <Combobox
+      id={id}
       allowClear
       disabled={disabled}
       placeholder="不挂项目（留在收集箱）"
@@ -51,22 +59,20 @@ export function ProjectField({
       onChange={(v) => onChange?.(v ?? null)}
       loading={projects.isLoading}
       options={(projects.data ?? []).map((p) => ({ value: p.id, label: p.name }))}
-      popupMatchSelectWidth={false}
-      dropdownRender={(menu) => (
+      renderPanel={(menu) => (
         <>
           {menu}
-          {/* 不要在这里 preventDefault：那会让输入框拿不到焦点（点进去也打不了字）。
-              焦点落在弹层内时 rc-select 自己会保持下拉展开 */}
+
           <div className="sel-add">
-            <Input
+            <TextInput
               size="small"
               placeholder="新项目名称，回车新建"
               value={draft}
               maxLength={120}
               onChange={(e) => setDraft(e.target.value)}
-              onPressEnter={() => draft.trim() && create.mutate(draft.trim())}
+              onPressEnter={() => !create.isPending && draft.trim() && create.mutate(draft.trim())}
             />
-            <Button size="sm" disabled={!draft.trim()} onClick={() => draft.trim() && create.mutate(draft.trim())}>
+            <Button size="sm" disabled={create.isPending || !draft.trim()} onClick={() => !create.isPending && draft.trim() && create.mutate(draft.trim())}>
               新建
             </Button>
           </div>
@@ -78,17 +84,19 @@ export function ProjectField({
 
 /** 里程碑：跟随所选项目；项目为空时不可选。下拉底部同样可就地新建 */
 export function MilestoneField({
+  id,
   projectId,
   value,
   onChange,
   disabled,
 }: {
   projectId: number | null;
+  id?: string;
   value?: number | null;
   onChange?: (id: number | null) => void;
   disabled?: boolean;
 }) {
-  const { message } = App.useApp();
+  const { message } = useFeedback();
   const qc = useQueryClient();
   const [draft, setDraft] = useState("");
   const milestones = useQuery({
@@ -110,7 +118,8 @@ export function MilestoneField({
   });
 
   return (
-    <Select
+    <Combobox
+      id={id}
       allowClear
       disabled={disabled || projectId == null}
       placeholder={projectId == null ? "先选项目" : "不挂里程碑"}
@@ -121,21 +130,20 @@ export function MilestoneField({
         value: m.id,
         label: m.doneAt ? `${m.title}（已达成）` : m.title,
       }))}
-      popupMatchSelectWidth={false}
-      dropdownRender={(menu) => (
+      renderPanel={(menu) => (
         <>
           {menu}
           {projectId != null && (
             <div className="sel-add">
-              <Input
+              <TextInput
                 size="small"
                 placeholder="新里程碑，回车新建"
                 value={draft}
                 maxLength={120}
                 onChange={(e) => setDraft(e.target.value)}
-                onPressEnter={() => draft.trim() && create.mutate(draft.trim())}
+                onPressEnter={() => !create.isPending && draft.trim() && create.mutate(draft.trim())}
               />
-              <Button size="sm" disabled={!draft.trim()} onClick={() => draft.trim() && create.mutate(draft.trim())}>
+              <Button size="sm" disabled={create.isPending || !draft.trim()} onClick={() => !create.isPending && draft.trim() && create.mutate(draft.trim())}>
                 新建
               </Button>
             </div>
@@ -151,6 +159,7 @@ export function MilestoneField({
  * 候选 = 同项目下的任务，排除自己和自己的后代（挂过去会成环）。
  */
 export function ParentField({
+  id,
   tasks,
   selfId,
   projectId,
@@ -161,6 +170,7 @@ export function ParentField({
   tasks: Task[];
   selfId?: number | null;
   projectId: number | null;
+  id?: string;
   value?: number | null;
   onChange?: (id: number | null) => void;
 }) {
@@ -191,7 +201,8 @@ export function ParentField({
   }, [tasks, selfId, projectId]);
 
   return (
-    <Select
+    <Combobox
+      id={id}
       allowClear
       disabled={options.length === 0}
       placeholder={projectId == null ? "无（作为顶层任务）" : "无（作为顶层任务）"}
@@ -199,8 +210,6 @@ export function ParentField({
       onChange={(v) => onChange?.(v ?? null)}
       options={options}
       showSearch
-      optionFilterProp="label"
-      popupMatchSelectWidth={false}
     />
   );
 }
@@ -223,6 +232,7 @@ interface TaskFormValues {
 }
 
 export interface TaskFormDefaults {
+  cycleId?: number;
   dueDay?: string;
   slot?: TimeSlot | null;
   title?: string;
@@ -252,6 +262,7 @@ export function TaskFormModal({
   parentCandidates,
   onClose,
   onSaved,
+  afterClose,
 }: {
   open: boolean;
   /** null = 新建 */
@@ -261,10 +272,12 @@ export function TaskFormModal({
   parentCandidates?: Task[];
   onClose: () => void;
   onSaved: (task: Task) => void;
+  afterClose?: () => void;
 }) {
-  const { message } = App.useApp();
+  const { message, modal } = useFeedback();
   const qc = useQueryClient();
-  const [form] = Form.useForm<TaskFormValues>();
+  const form = useWorkspaceForm<TaskFormValues>();
+  const titleInput = useRef<HTMLInputElement>(null);
 
   // "在某任务下加子任务"模式：父任务固定
   const fixedParent = editing ? undefined : defaults?.parent;
@@ -272,9 +285,9 @@ export function TaskFormModal({
   const initMilestoneId = fixedParent ? (fixedParent.milestoneId ?? null) : (editing?.milestoneId ?? defaults?.milestoneId ?? null);
   const initParentId = fixedParent?.id ?? editing?.parentId ?? null;
 
-  const watchProject = Form.useWatch("projectId", form);
-  const watchParent = Form.useWatch("parentId", form);
-  const dueDay = Form.useWatch("dueDay", form);
+  const watchProject = useFieldValue("projectId", form);
+  const watchParent = useFieldValue("parentId", form);
+  const dueDay = useFieldValue("dueDay", form);
   const poolProjectId = parentCandidates || fixedParent ? null : watchProject;
   // 没给候选池时，拉"项目下的全部任务"来选上级
   const pool = useQuery({
@@ -308,10 +321,10 @@ export function TaskFormModal({
   // 表单实例跨次打开复用，值会留在 store 里；每次打开时按当前任务重填一遍
   useSyncFormOnOpen(open, form, initials, editing?.id ?? `new:${defaults?.parent?.id ?? "task"}`);
 
-  const save = useMutation({
-    mutationFn: async (v: TaskFormValues) => {
-      const parentId = fixedParent?.id ?? v.parentId ?? null;
-      const body = {
+  const taskFields = (v: TaskFormValues) => {
+    const parentId = fixedParent?.id ?? v.parentId ?? null;
+    return {
+        cycleId: !editing && v.projectId === defaults?.projectId ? defaults?.cycleId : undefined,
         title: v.title.trim(),
         notes: v.notes?.trim() || null,
         priority: v.priority,
@@ -323,8 +336,13 @@ export function TaskFormModal({
         projectId: parentId ? undefined : (v.projectId ?? null),
         milestoneId: parentId ? undefined : (v.milestoneId ?? null),
         parentId,
-      };
-      return editing ? api.patch<Task>(`/tasks/${editing.id}`, body) : api.post<Task>("/tasks", body);
+        expectedUpdatedAt: editing?.updatedAt,
+    };
+  };
+  const save = useMutation({
+    mutationFn: ({ values, transferExpected }: { values: TaskFormValues; transferExpected?: string }) => {
+      const body = taskFields(values);
+      return editing ? api.patch<Task>(`/tasks/${editing.id}`, { ...body, transferExpected }) : api.post<Task>("/tasks", body);
     },
     onSuccess: (task) => {
       invalidateTaskQueries(qc);
@@ -335,29 +353,54 @@ export function TaskFormModal({
     },
     onError: (e: Error) => void message.error(e.message),
   });
+  const verifyTransfer = useMutation({
+    mutationFn: (values: TaskFormValues) => api.post<ProjectTransferImpact>(
+      `/tasks/${editing!.id}/project-transfer-preview`, taskFields(values),
+    ),
+    onSuccess: (impact, values) => {
+      if (!impact.broken.length) {
+        save.mutate({values, transferExpected: impact.expected});
+        return;
+      }
+      modal.confirm({
+        title: "确认跨项目移动？",
+        content: <>
+          <p>移动 {impact.affected} 项任务，保留 {impact.innerLinks} 条依赖。下列依赖会解除。</p>
+          <ul className="max-h-48 overflow-auto">
+            {impact.broken.map(({before, after}) => <li key={`${before.id}-${after.id}`}>{before.title} → {after.title}</li>)}
+          </ul>
+        </>,
+        okText: "确认移动",
+        onOk: () => save.mutateAsync({values, transferExpected: impact.expected}),
+      });
+    },
+    onError: (error: Error) => void message.error(error.message),
+  });
 
   const submit = () => {
-    if (save.isPending) return;
-    void form.validateFields().then(v => save.mutate(v)).catch(() => undefined);
+    if (save.isPending || verifyTransfer.isPending) return;
+    void form.validateFields().then(values => {
+      if (editing && (values.projectId ?? null) !== (editing.projectId ?? null)) verifyTransfer.mutate(values);
+      else save.mutate({values});
+    }).catch(() => undefined);
   };
 
   return (
-    <Modal
-      title={calendarCreate ? "新建待办" : editing ? "编辑任务" : fixedParent ? `新建子任务 · ${fixedParent.title}` : "新建任务"}
+    <WorkspaceDialog
+      title={calendarCreate ? "新建项目任务" : editing ? "编辑任务" : fixedParent ? `新建子任务 · ${fixedParent.title}` : "新建任务"}
       open={open}
       onCancel={onClose}
       onOk={submit}
+      afterClose={afterClose}
+      afterOpenChange={visible => { if (visible) titleInput.current?.focus(); }}
       okText={editing ? "保存" : "创建"}
       cancelText="取消"
-      confirmLoading={save.isPending}
+      confirmLoading={save.isPending || verifyTransfer.isPending}
       width={620}
-      destroyOnHidden
     >
-      <Form
+      <WorkspaceForm
         form={form}
-        layout="vertical"
         initialValues={initials}
-        preserve={false}
         onValuesChange={(changed) => {
           if ("dueDay" in changed && !changed.dueDay) form.setFieldValue("slot", null);
           // 换了项目：原来的里程碑与上级任务都不再适用，清掉
@@ -369,72 +412,74 @@ export function TaskFormModal({
           }
         }}
       >
-        <Form.Item name="title" label="标题" rules={[{ required: true, whitespace: true, message: "标题不能为空" }]}>
-          <Input placeholder="要做什么？" maxLength={200} autoFocus onPressEnter={event => {
-            if (calendarCreate && !event.nativeEvent.isComposing) {
+        <FormField name="title" label="标题" rules={[{ required: true, whitespace: true, message: "标题不能为空" }]}>
+          <TextInput ref={titleInput} placeholder="要做什么？" maxLength={200} onPressEnter={event => {
+            if (!event.repeat && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault();
               submit();
             }
           }} />
-        </Form.Item>
+        </FormField>
 
         <div className="cal-date-fields">
-          <Form.Item name="dueDay" label="截止日">
-            <DatePicker style={{ width: "100%" }} placeholder="可选" />
-          </Form.Item>
-          {dueDay && <Form.Item name="slot" label="时间段"><TimeField /></Form.Item>}
+          <FormField name="dueDay" label="截止日">
+            <DateField style={{ width: "100%" }} placeholder="可选" />
+          </FormField>
+          {dueDay && <FormField name="slot" label="时间段"><TimeField /></FormField>}
         </div>
 
         <div className="grid grid-cols-2 gap-x-3">
-          <Form.Item name="projectId" label="所属项目" extra={fixedParent ? "子任务跟随上级任务" : undefined}>
+          <FormField name="projectId" label="所属项目" extra={fixedParent ? "子任务跟随上级任务。新增未完成子任务会重开已完成的上级。" : undefined}>
             <ProjectField disabled={Boolean(fixedParent)} />
-          </Form.Item>
-          <Form.Item name="milestoneId" label="里程碑">
+          </FormField>
+          <FormField name="milestoneId" label="里程碑">
             <MilestoneField projectId={watchProject ?? null} disabled={Boolean(fixedParent) || Boolean(watchParent)} />
-          </Form.Item>
+          </FormField>
         </div>
 
         <MoreTaskFields compact={calendarCreate}>
           <div className="grid grid-cols-2 gap-x-3">
             {fixedParent ? (
-              <Form.Item label="上级任务">
-                <Input value={fixedParent.title} disabled />
-              </Form.Item>
+              <FormField label="上级任务">
+                <TextInput value={fixedParent.title} disabled />
+              </FormField>
             ) : (
-              <Form.Item
+              <FormField
                 name="parentId"
                 label="上级任务"
                 extra={watchParent ? "项目与里程碑跟随上级任务" : "可选：选了就成为它的子任务"}
               >
                 <ParentField tasks={candidates} selfId={editing?.id ?? null} projectId={watchProject ?? null} />
-              </Form.Item>
+              </FormField>
             )}
-            <Form.Item name="stage" label="阶段">
-              <Select
+            <FormField name="stage" label="阶段">
+              <Combobox
                 options={[
                   { value: "todo", label: "待办" },
                   { value: "doing", label: "进行中" },
                 ]}
               />
-            </Form.Item>
+            </FormField>
           </div>
 
           <div className="grid grid-cols-2 gap-x-3">
-            <Form.Item name="priority" label="优先级">
-              <Select options={TASK_PRIORITIES.map((p) => ({ value: p, label: TASK_PRIORITY_LABEL[p] }))} />
-            </Form.Item>
-            <Form.Item name="tag" label="标签">
+            <FormField name="priority" label="优先级">
+              <Combobox options={TASK_PRIORITIES.map((p) => ({ value: p, label: TASK_PRIORITY_LABEL[p] }))} />
+            </FormField>
+            <FormField name="tag" label="标签">
               <AutoComplete placeholder="工作 / 生活…" maxLength={20} options={tags.data?.map(value => ({ value }))} />
-            </Form.Item>
+            </FormField>
           </div>
 
-          <Form.Item name="notes" label="备注">
-            <Input.TextArea rows={3} placeholder="补充细节（可选）" maxLength={2000} />
-          </Form.Item>
+          <FormField name="notes" label="备注">
+            <Textarea rows={3} placeholder="补充细节（可选）" maxLength={2000} />
+          </FormField>
         </MoreTaskFields>
-      </Form>
+      </WorkspaceForm>
       {actions}
+      {editing && open && <TaskLearning key={editing.id} id={editing.id} />}
+      {editing && open && <TaskCycleHistory key={"cycle-"+editing.id} id={editing.id} />}
       {editing && <EntityLinks sourceType="task" sourceId={editing.id} />}
-    </Modal>
+    </WorkspaceDialog>
   );
 }

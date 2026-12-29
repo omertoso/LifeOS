@@ -10,6 +10,8 @@ export interface TaskTreeHandlers {
   onEdit: (task: Task) => void;
   onDelete: (task: Task) => void;
   onAddSubtask: (parent: Task, title: string) => void;
+  onTaskDrag?: (id: number | null) => void;
+  renderActions?: (task: Task, add: () => void) => React.ReactNode;
   onOpenProject?: (task: Task) => void;
   selectedIds?: ReadonlySet<number>;
   onToggleSelection?: (task: Task) => void;
@@ -22,6 +24,7 @@ export interface TaskTreeHandlers {
 export function TaskTree({
   nodes,
   handlers,
+  cycleNames,
   showProject = false,
   showMilestone = false,
   /** 这些任务的上级不在当前列表里，标出出处 */
@@ -29,17 +32,21 @@ export function TaskTree({
   emptyText = "这里还没有任务",
   selectedIds,
   onToggleSelection,
+  expansion,
 }: {
   nodes: TaskNode[];
   handlers: TaskTreeHandlers;
+  cycleNames?: ReadonlyMap<number, string>;
   showProject?: boolean;
   showMilestone?: boolean;
   orphanParentTitle?: (task: Task) => string | undefined;
   emptyText?: string;
   selectedIds?: ReadonlySet<number>;
   onToggleSelection?: (task: Task) => void;
+  expansion?: [Set<number>, React.Dispatch<React.SetStateAction<Set<number>>>];
 }) {
-  const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
+  const internalExpansion = useState<Set<number>>(() => new Set());
+  const [expanded, setExpanded] = expansion ?? internalExpansion;
   const [adding, setAdding] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
 
@@ -51,14 +58,14 @@ export function TaskTree({
       return next;
     });
     setAdding((cur) => (cur === id ? null : cur));
-  }, []);
+  }, [setExpanded]);
 
   /** 打开某一行的"添加子任务"输入框（展开它的子任务） */
   const openAdd = useCallback((id: number) => {
     setExpanded((prev) => new Set(prev).add(id));
     setAdding(id);
     setDraft("");
-  }, []);
+  }, [setExpanded]);
 
   const closeAdd = useCallback(() => {
     setAdding(null);
@@ -80,7 +87,10 @@ export function TaskTree({
             depth={depth}
             expanded={isOpen}
             adding={isAdding}
+            onTaskDrag={handlers.onTaskDrag}
+            actions={handlers.renderActions?.(task, () => openAdd(task.id))}
             parentTitle={from}
+            cycleName={task.cycleId ? cycleNames?.get(task.cycleId) : undefined}
             onToggleExpand={() => toggleExpand(task.id)}
             onToggleDone={() => handlers.onToggleDone(task)}
             onStage={(stage) => handlers.onStage(task, stage)}

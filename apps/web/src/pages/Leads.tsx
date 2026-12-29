@@ -1,7 +1,11 @@
+import { QueryError } from "../components/ui/query-error";
+import { useFeedback, WorkspaceDialog, ConfirmAction } from "@/components/ui/overlays";
+import { TextInput, Textarea, NumberInput } from "@/components/ui/fields";
+import { Combobox } from "@/components/ui/combobox";
+import { useWorkspaceForm, WorkspaceForm, FormField } from "@/components/ui/form";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Form, Input, InputNumber, Modal, Popconfirm, Select } from "antd";
-import { DeleteOutlined, EditOutlined, PhoneOutlined } from "@ant-design/icons";
+import { LucideTrash2, LucidePencil, LucidePhone } from "lucide-react";
 import { api } from "../lib/api";
 import type { Lead, LeadStatus, Project } from "../lib/types";
 import { Button, Chip, EmptyState, Loading, Panel, Row } from "../components/ui";
@@ -26,12 +30,12 @@ interface LeadFormValues {
 }
 
 export function LeadsPage() {
-  const { message } = App.useApp();
+  const { message } = useFeedback();
   const qc = useQueryClient();
   const [filter, setFilter] = useState<"all" | LeadStatus>("all");
   const [editing, setEditing] = useState<Lead | null>(null);
   const [creating, setCreating] = useState(false);
-  const [form] = Form.useForm<LeadFormValues>();
+  const form = useWorkspaceForm<LeadFormValues>();
   const list = useStagger<HTMLDivElement>();
 
   const leads = useQuery({ queryKey: ["leads"], queryFn: () => api.get<Lead[]>("/leads") });
@@ -101,7 +105,8 @@ export function LeadsPage() {
   };
 
   const submit = async () => {
-    const values = await form.validateFields();
+    const values = await form.validateFields().catch(() => null);
+    if (!values) return;
     if (editing) update.mutate({ id: editing.id, body: values });
     else create.mutate(values);
   };
@@ -112,9 +117,7 @@ export function LeadsPage() {
   return (
     <div>
       <PageHead
-        eyebrow="LEADS"
         title="线索跟进"
-        desc="谁、跟哪个项目有关、下次做什么、涉及多少钱"
         actions={<Button variant="primary" onClick={() => openEditor(null)}>新增线索</Button>}
       />
 
@@ -135,7 +138,7 @@ export function LeadsPage() {
       </div>
 
       <Panel no="01" title="线索" count={`${rows.length} 条`}>
-        {leads.isLoading ? (
+        {leads.isError && !leads.data ? <QueryError retry={() => leads.refetch()} /> : leads.isLoading ? (
           <Loading label="LOADING LEADS" />
         ) : rows.length === 0 ? (
           <EmptyState code="NO LEADS">还没有线索</EmptyState>
@@ -167,20 +170,20 @@ export function LeadsPage() {
                       <Button
                         variant="ghost"
                         onClick={() => touch.mutate(l.id)}
-                        icon={<PhoneOutlined style={{ fontSize: 11 }} />}
+                        icon={<LucidePhone style={{ fontSize: 11 }} />}
                       >
                         记跟进
                       </Button>
-                      <Button variant="icon" ariaLabel="编辑" onClick={() => openEditor(l)} icon={<EditOutlined />} />
-                      <Popconfirm
+                      <Button variant="icon" ariaLabel="编辑" onClick={() => openEditor(l)} icon={<LucidePencil />} />
+                      <ConfirmAction
                         title="删除这条线索？"
                         okText="删除"
                         cancelText="取消"
                         okButtonProps={{ danger: true }}
                         onConfirm={() => remove.mutate(l.id)}
                       >
-                        <Button variant="icon" ariaLabel="删除" className="is-danger" icon={<DeleteOutlined />} />
-                      </Popconfirm>
+                        <Button variant="icon" ariaLabel="删除" className="is-danger" icon={<LucideTrash2 />} />
+                      </ConfirmAction>
                     </span>
                   }
                 />
@@ -190,7 +193,7 @@ export function LeadsPage() {
         )}
       </Panel>
 
-      <Modal
+      <WorkspaceDialog
         title={editing ? "编辑线索" : "新增线索"}
         open={creating || Boolean(editing)}
         onCancel={() => {
@@ -200,46 +203,45 @@ export function LeadsPage() {
         onOk={() => void submit()}
         okText={editing ? "保存" : "创建"}
         cancelText="取消"
-        destroyOnHidden
         confirmLoading={create.isPending || update.isPending}
       >
-        <Form form={form} layout="vertical">
+        <WorkspaceForm form={form}>
           <div className="grid grid-cols-2 gap-x-3">
-            <Form.Item name="name" label="谁" rules={[{ required: true, message: "名称不能为空" }]}>
-              <Input placeholder="客户 / 合作方" maxLength={120} />
-            </Form.Item>
-            <Form.Item name="source" label="来自哪里">
-              <Input placeholder="朋友介绍 / 官网…" maxLength={120} />
-            </Form.Item>
+            <FormField name="name" label="谁" rules={[{ required: true, message: "名称不能为空" }]}>
+              <TextInput placeholder="客户 / 合作方" maxLength={120} />
+            </FormField>
+            <FormField name="source" label="来自哪里">
+              <TextInput placeholder="朋友介绍 / 官网…" maxLength={120} />
+            </FormField>
           </div>
           <div className="grid grid-cols-2 gap-x-3">
-            <Form.Item name="projectId" label="关联项目（可选）">
-              <Select
+            <FormField name="projectId" label="关联项目（可选）">
+              <Combobox
                 allowClear
                 placeholder="选一个项目"
                 options={(projects.data ?? []).map((p) => ({ label: p.name, value: p.id }))}
               />
-            </Form.Item>
-            <Form.Item name="amount" label="涉及金额（元）">
-              <InputNumber min={0} max={10000000} style={{ width: "100%" }} placeholder="可选" />
-            </Form.Item>
+            </FormField>
+            <FormField name="amount" label="涉及金额（元）">
+              <NumberInput min={0} max={10000000} style={{ width: "100%" }} placeholder="可选" />
+            </FormField>
           </div>
           <div className="grid grid-cols-2 gap-x-3">
-            <Form.Item name="lastTouchDay" label="最近跟进">
-              <Input placeholder="YYYY-MM-DD" maxLength={10} />
-            </Form.Item>
-            <Form.Item name="status" label="状态">
-              <Select options={(Object.keys(STATUS_META) as LeadStatus[]).map((s) => ({ value: s, label: STATUS_META[s].label }))} />
-            </Form.Item>
+            <FormField name="lastTouchDay" label="最近跟进">
+              <TextInput placeholder="YYYY-MM-DD" maxLength={10} />
+            </FormField>
+            <FormField name="status" label="状态">
+              <Combobox options={(Object.keys(STATUS_META) as LeadStatus[]).map((s) => ({ value: s, label: STATUS_META[s].label }))} />
+            </FormField>
           </div>
-          <Form.Item name="nextAction" label="下次动作">
-            <Input placeholder="发方案 / 约见面…" maxLength={200} />
-          </Form.Item>
-          <Form.Item name="note" label="备注">
-            <Input.TextArea rows={2} maxLength={500} placeholder="可选" />
-          </Form.Item>
-        </Form>
-      </Modal>
+          <FormField name="nextAction" label="下次动作">
+            <TextInput placeholder="发方案 / 约见面…" maxLength={200} />
+          </FormField>
+          <FormField name="note" label="备注">
+            <Textarea rows={2} maxLength={500} placeholder="可选" />
+          </FormField>
+        </WorkspaceForm>
+      </WorkspaceDialog>
     </div>
   );
 }

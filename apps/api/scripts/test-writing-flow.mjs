@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { localDay } from "@lifeos/shared";
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || "playwright");
+const base = process.argv[2];
+assert.match(base ?? "", /^http:\/\/localhost:\d+\/api$/);
+assert.notEqual(new URL(base).port, "8100");
+const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL });
+const page = await browser.newPage();
+page.setDefaultTimeout(5000);
+const press = key => page.keyboard.press(key);
+const input = text => page.keyboard.insertText(text);
+const visible = selector => page.waitForSelector(selector);
+const dialogClosed = () => page.waitForSelector('[role="dialog"]:visible', { state: "hidden" });
+async function tabTo(selector, back = false) {
+  await visible(selector);
+  for (let i = 0; i < 48; i++) {
+    if (await page.locator(selector + ":focus").count()) return;
+    await press(back ? "Shift+Tab" : "Tab");
+  }
+  throw Error("键盘无法到达 " + selector);
+}
+const go = path => page.goto(new URL(path,base).href);
+async function activate(selector, back=false) {
+  await tabTo(selector,back);
+  await press("Enter");
+}
+async function body(value) {
+  await visible("textarea");
+  await page.waitForFunction(val=>document.querySelector("textarea")?.value===val,value);
+}
+async function save(url) {
+  const [res] = await Promise.all([page.waitForResponse(r=>r.url().includes(url)&&r.request().method()!=="GET"),press("Control+s")]);
+  assert(res.ok(),url+" 保存失败");
+  return res.json();
+}
+const get = async path=>(await fetch(base+path)).json();
+const post = async (path,data)=> {
+  const r = await fetch(base+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+  assert(r.ok,path);
+  return r.json();
+};
+try {
+  assert.equal((await get("/notes")).length,0);
+  await go("/notes");
+  await activate('.page-actions button:has-text("新建笔记")');
+  await visible("#note-title:focus");
+  await input("复盘素材");
+  await tabTo("textarea");
+  await input("待整理");
+  await page.reload();
+  await body("待整理");
+  assert.equal(await page.locator("#note-title").inputValue(),"复盘素材");
+  await tabTo("textarea");
+  const note=await save("/notes");
+  await visible('button:has-text("复盘素材")');
+  await page.reload();
+  await activate('button:has-text("复盘素材")');
+  await body("待整理");
+  await tabTo("textarea");
+  await press("ControlOrMeta+End");
+  await input("本地");
+  const other = await fetch(base+"/notes/"+note.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({body:"异地修改"})});
+  assert(other.ok);
+  const [conflict] = await Promise.all([page.waitForResponse(r=>r.request().method()==="PATCH"),press("Control+s")]);
+  assert.equal(conflict.status(),409);
+  await page.reload();
+  await activate('button:has-text("复盘素材")');
+  await visible("textarea");
+  assert((await page.locator("textarea").inputValue()).includes("本地"));
+  assert.equal((await get("/notes"))[0].body,"异地修改");
+  await activate('button:has-text("另存为副本")');
+  await visible('button:has-text("复盘素材 · 副本")');
+  const versions = await get("/notes");
+  assert.equal(versions.find(n=>n.id===note.id).body,"异地修改");
+  assert(versions.some(n=>n.body.includes("本地")));
+  console.log("笔记刷新、快捷保存、并发冲突与另存通过");
+  const proj = await post("/projects",{name:"草稿验收"});
+  await go("/projects/"+proj.id);
+  await activate('a:has-text("项目资料")');
+  await activate('button:has-text("沉淀经验")');
+  await tabTo("textarea");
+  await input("项目草稿内容");
+  await go("/");
+  await go("/projects/"+proj.id);
+  await activate('a:has-text("项目资料")');
+  await activate('button:has-text("沉淀经验")');
+  await body("项目草稿内容");
+  await page.reload();
+  await body("项目草稿内容");
+  await tabTo("textarea");
+  const experience = await save("/notes");
+  assert((await get("/notes?view=project")).some(n=>n.id===experience.id));
+  console.log("项目草稿跨页、刷新、归属通过");
+  await go("/diary");
+  await tabTo("textarea");
+  await input("今天的记录");
+  await page.reload();
+  await body("今天的记录");
+  await tabTo("textarea");
+  await save("/diary");
+  await page.reload();
+  await body("今天的记录");
+  assert.equal((await get("/diary")).length,1);
+  console.log("日记恢复及保存通过");
+  await go("/reports");
+  await tabTo("textarea");
+  await input("本周总结");
+  await activate('.page-actions .seg-ctl button:has-text("月")',true);
+  await body("");
+  await tabTo("textarea");
+  await input("本月总结");
+  await activate('.page-actions .seg-ctl button:has-text("周")',true);
+  await body("本周总结");
+  await activate('.page-actions .seg-ctl button:has-text("月")');
+  await body("本月总结");
+  await page.reload();
+  await body("本周总结");
+  await tabTo("textarea");
+  await save("/reports/reflection");
+  assert((await get("/notes")).some(n=>n.body.includes("本周总结")));
+  console.log("周月草稿分离及归档通过");
+  const paused=await post("/projects",{name:"暂停",status:"paused"});
+  for(let i=0;i<10;i++) await post("/tasks",{title:"今天"+i,dueDay:localDay(),projectId:i===0?paused.id:undefined});
+  await go("/");
+  await activate('a[href="/tasks?view=today"]');
+  await visible(".trow");
+  assert.equal((await get("/tasks?view=today")).length,9);
+  assert.equal((await get("/overview/today")).tasks.dueToday,9);
+  assert.equal(await page.locator(".trow .cb").count(),9);
+  await tabTo(".quick-input");
+  await input("当日新任务");
+  await press("Enter");
+  await page.getByText("当日新任务",{exact:true}).waitFor();
+  assert.equal((await get("/tasks?view=today")).length,10);
+  console.log("今日计数、暂停项目过滤、九项钻取和快建通过");
+  await post("/goals",{title:"写作",objective:"积累",targetValue:3});
+  await go("/goals");
+  await activate('.goal-card button[aria-label="更多操作"]');
+  await visible('[role="menuitem"]:focus');
+  await press("Escape");
+  await tabTo('.goal-card input[aria-label$="自定义增量"]');
+  await input("2");
+  await press("Enter");
+  await page.locator(".goal-amount b").filter({hasText:/^2$/}).first().waitFor();
+  assert.equal((await get("/goals"))[0].progressValue,2);
+  console.log("OKR 键盘菜单与增量通过");
+} catch (error) {
+  console.error(page.url(),await page.evaluate(()=>document.activeElement.outerHTML.slice(0,180)));
+  throw error;
+} finally {await browser.close()}

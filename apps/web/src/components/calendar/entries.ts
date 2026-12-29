@@ -1,17 +1,19 @@
 import type { CalendarEvent, Task, TimeSlot } from "../../lib/types";
 import { timeSlot } from "../../lib/calendar";
 
-export type Entry = { kind: "task"; data: Task } | { kind: "event"; data: CalendarEvent };
+export type Entry = { kind: "task"; data: Task; continuation?: boolean } | { kind: "event"; data: CalendarEvent };
 export type DayEntries = { day: string; items: Entry[] };
 export const isDone = (item: Entry) => item.kind === "task" && !!item.data.doneAt;
 export const itemId = (item: Entry) => item.kind + item.data.id;
+export const isContinuation = (item: Entry) => item.kind === "task" && Boolean(item.continuation);
+export const entrySlot = (item: Entry) => isContinuation(item) ? null : timeSlot(item.data);
 
 // 一组相互重叠的时间段共用列宽，紧邻而不重叠的安排可以复用同一列。
 type Block = TimeSlot & { item: Entry; lane: number; lanes: number };
 export function layoutBlocks(items: Entry[]) {
   const blocks: Block[] = [];
   for (const item of items) {
-    const slot = timeSlot(item.data);
+    const slot = entrySlot(item);
     if (slot) blocks.push({ item, ...slot, lane: 0, lanes: 1 });
   }
   blocks.sort((a, b) => a.startMinute - b.startMinute || b.endMinute - a.endMinute);

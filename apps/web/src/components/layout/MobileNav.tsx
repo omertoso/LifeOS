@@ -1,11 +1,9 @@
-import { Drawer } from "antd";
+import { Sheet } from "@/components/ui/overlays";
 import { SideNav } from "./SideNav";
 
 /**
  * 窄屏导航抽屉（<1024 时替代常驻侧栏）。
  *
- * 单独成模块并按需加载：antd 的 Drawer 只在窄屏才用得到，
- * 不该让它出现在首屏入口的依赖里。
  */
 export function MobileNav({
   open,
@@ -23,17 +21,17 @@ export function MobileNav({
   onPrefetch: (key: string) => void;
 }) {
   return (
-    <Drawer
+    <Sheet
       className="side-drawer"
       placement="left"
-      width={228}
+      width="min(310px, 88vw)"
       open={open}
       onClose={onClose}
       styles={{ body: { padding: 0 } }}
     >
       <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-        <SideNav current={current} onNavigate={onNavigate} onSearch={onSearch} onPrefetch={onPrefetch} />
+        <SideNav onDismiss={onClose} current={current} onNavigate={onNavigate} onSearch={onSearch} onPrefetch={onPrefetch} />
       </div>
-    </Drawer>
+    </Sheet>
   );
 }

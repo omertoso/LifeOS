@@ -1,11 +1,12 @@
+import { Checkbox, TextInput } from "@/components/ui/fields";
 import { Link } from "react-router-dom";
 import { timeLabel } from "../../lib/calendar";
 import type { ReactNode } from "react";
-import { DeleteOutlined, EditOutlined, PlusOutlined } from "@ant-design/icons";
-import { Checkbox, Popconfirm } from "antd";
+import { LucideTrash2, LucidePencil, LucidePlus } from "lucide-react";
 import { localDay } from "@lifeos/shared";
 import type { Task, TaskStage } from "../../lib/types";
 import { Button, Check, Chip, Priority } from "../ui";
+import { BlockedBy } from "./BlockedBy";
 
 /**
  * 任务行：任务树 / 收集箱 / 项目工作区共用。
@@ -17,6 +18,9 @@ export function TaskItem({
   expanded = false,
   adding = false,
   parentTitle,
+  cycleName,
+  actions,
+  onTaskDrag,
   onToggleExpand,
   onToggleDone,
   onEdit,
@@ -38,6 +42,9 @@ export function TaskItem({
   adding?: boolean;
   /** 上级任务不在当前列表里时（比如"已完成"视图），标出它来自哪个任务 */
   parentTitle?: string;
+  cycleName?: string;
+  actions?: ReactNode;
+  onTaskDrag?: (id: number | null) => void;
   onToggleExpand?: () => void;
   onToggleDone?: () => void;
   onEdit?: () => void;
@@ -74,20 +81,31 @@ export function TaskItem({
         ) : "+"}
       </button>
       {selectable && <Checkbox checked={selected} onChange={onSelect} aria-label={`选择任务：${task.title}`} />}
-      <Check checked={done} onChange={() => onToggleDone?.()} label={task.title} />
+      {!(actions && selectable) && <Check taskId={task.id} checked={done} onChange={() => onToggleDone?.()} label={task.title} />}
       <div className="trow-main">
         <div className="trow-line">
-          {onEdit ? <button type="button" className="row-title" onClick={onEdit}>{task.title}</button> :
+          {onEdit ? <button type="button" className="row-title" onClick={onEdit}
+            draggable={!!onTaskDrag && !done}
+            title={onTaskDrag && !done ? "点击编辑，拖到左栏安排迭代" : undefined}
+            onDragStart={e => {
+              e.dataTransfer.setData("text/lifeos-task", String(task.id));
+              e.dataTransfer.effectAllowed = "move";
+              onTaskDrag?.(task.id);
+            }}
+            onDragEnd={() => onTaskDrag?.(null)}>{task.title}</button> :
             <span className="row-title">{task.title}</span>}
           {!done && task.stage === "doing" && <Chip tone="blue">进行中</Chip>}
         </div>
         <div className="trow-meta">
           <Priority level={task.priority} />
+          {task.completedWithOpenChildren && <Chip tone="yellow">交付例外</Chip>}
+          <BlockedBy task={task} />
           {hasSubs && (
             <span className="trow-subp" title={`子任务 ${task.subDone}/${task.subTotal}`}>
               {task.subDone}/{task.subTotal}
             </span>
           )}
+          {cycleName && <Chip tone="yellow">{cycleName}</Chip>}
           {parentTitle && <span title={`来自「${parentTitle}」`}>↰ {parentTitle}</span>}
           {showMilestone && task.milestone && <Chip tone="yellow">{task.milestone.title}</Chip>}
           {showProject && task.project && (
@@ -112,7 +130,7 @@ export function TaskItem({
           )}
         </div>
       </div>
-      {(onStage || onEdit || onDelete || onAddSubtask) && (
+      {actions ?? ((onStage || onEdit || onDelete || onAddSubtask) && (
         <div className="trow-actions">
           {!done && onStage && (
             task.stage === "doing" ? (
@@ -132,25 +150,15 @@ export function TaskItem({
               className={adding ? "is-on" : undefined}
               ariaLabel="添加子任务"
               title="添加子任务"
-              icon={<PlusOutlined />}
+              icon={<LucidePlus />}
               onClick={onAddSubtask}
             />
           )}
-          {onEdit && <Button variant="icon" size="sm" ariaLabel="编辑" title="编辑" icon={<EditOutlined />} onClick={onEdit} />}
-          {onDelete && (
-            <Popconfirm
-              title="删除这条任务？"
-              description={hasSubs ? "它的子任务会保留，升级为独立任务。" : undefined}
-              okText="删除"
-              cancelText="取消"
-              okButtonProps={{ danger: true }}
-              onConfirm={onDelete}
-            >
-              <Button variant="icon" size="sm" className="is-danger" ariaLabel="删除" title="删除" icon={<DeleteOutlined />} />
-            </Popconfirm>
-          )}
+          {onEdit && <Button variant="icon" size="sm" ariaLabel="编辑" title="编辑" icon={<LucidePencil />} onClick={onEdit} />}
+          {onDelete && <Button variant="icon" size="sm" className="is-danger"
+            ariaLabel="删除" title="删除" icon={<LucideTrash2 />} onClick={onDelete} />}
         </div>
-      )}
+      ))}
     </div>
   );
 }
@@ -182,7 +190,7 @@ export function AddSubtaskRow({
   return (
     <div className="trow trow-add" style={{ "--depth": depth } as React.CSSProperties}>
       <span className="trow-plus">＋</span>
-      <input
+      <TextInput
         className="input input--borderless trow-input"
         placeholder="添加子任务，回车保存（Esc 收起）"
         value={value}
@@ -192,6 +200,7 @@ export function AddSubtaskRow({
           if (!value.trim()) onClose();
         }}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229 || e.repeat) return;
           if (e.key === "Enter") onSubmit();
           if (e.key === "Escape") {
             onChange("");

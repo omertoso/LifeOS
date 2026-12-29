@@ -1,5 +1,6 @@
 // 通过 with-test-instance 在一次性库中运行，无需联网。
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import { feedUrl, parseArticles } from "../dist/modules/reading/feed.js";
 
 const base = process.argv[2];
@@ -18,7 +19,7 @@ const url = feedUrl("https://example.org/feed");
 for (const invalid of ["http://example.org", "https://127.0.0.1/", "https://[::1]", "https://192.168.1.1/", "https://user@example.org/"]) {
   assert.throws(() => feedUrl(invalid));
 }
-const rss = parseArticles(`<rss><channel><title>Daily</title><item><title>One</title>
+const rss = parseArticles(`<?xml version="1.0" encoding="UTF-8"?><rss><channel><title>Daily</title><item><title>One</title>
   <link>javascript:alert(1)</link><description>intro</description>
   <content:encoded><![CDATA[<p>Longer text</p><script>ignore()</script><p>Part two</p>]]></content:encoded>
 </item></channel></rss>`, url);
@@ -55,6 +56,14 @@ await api("/backup/restore", "POST", { mode: "replace", data: backup.data });
 assert.equal((await api("/backup/restore", "POST", { mode: "merge", data: backup.data })).inserted, 0);
 assert.deepEqual(await api(path), article);
 assert.equal((await api("/reading")).words.find(w => w.id === word.id).note, "橱柜");
+const legacy=structuredClone(backup.data);
+delete legacy.readingReceipts;
+delete legacy.readingWordContexts;
+for(const row of legacy.readingPlans){delete row.mode;delete row.readerMode;delete row.lastSuccess;}
+for(const row of legacy.readingHighlights){delete row.startOffset;delete row.endOffset;}
+const checksum=createHash("sha256").update(JSON.stringify(Object.entries(legacy))).digest("hex");
+await api("/backup/restore","POST",{mode:"replace",data:legacy,checksum});
+assert.deepEqual(await api(path),article);
 console.log("✓ 阅读备份恢复、重复合并");
 
 const project = await api("/projects", "POST", { name: "任务树验证" });

@@ -1,6 +1,6 @@
 {
   "name": "@lifeos/api",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "build": "nest build",
@@ -11,13 +11,16 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
-    "test": "node scripts/with-test-instance.mjs test-functional.mjs",
+    "test": "node scripts/with-test-instance.mjs test-functional.mjs test-cycles.mjs test-growth.mjs",
+    "test:outcome": "node scripts/with-test-instance.mjs test-outcome.mjs",
+    "test:data-safety": "node scripts/with-test-instance.mjs test-data-safety.mjs",
+    "test:db-upgrade": "node scripts/check-db-upgrade.mjs",
     "test:reading": "node scripts/with-test-instance.mjs test-reading.mjs",
     "test:monitors": "node scripts/with-test-instance.mjs test-builtin-monitors.mjs",
     "test:perf": "node scripts/with-test-instance.mjs test-performance.mjs",
     "test:stress": "node scripts/with-test-instance.mjs test-stress.mjs",
     "test:reliability": "node scripts/with-test-instance.mjs test-reliability.mjs",
-    "test:all": "node scripts/with-test-instance.mjs test-functional.mjs test-backup.mjs test-reading.mjs test-performance.mjs test-reliability.mjs test-stress.mjs"
+    "test:all": "node scripts/with-test-instance.mjs test-functional.mjs test-backup.mjs test-cycles.mjs test-reading.mjs test-growth.mjs test-performance.mjs test-reliability.mjs test-stress.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

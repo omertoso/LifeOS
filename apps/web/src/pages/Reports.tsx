@@ -1,7 +1,20 @@
-import { useEffect, useState } from "react";
+import { AnnualAreas } from "../components/planning/AnnualAreas";
+import { AnnualDecisions } from "../components/planning/AnnualDecisions";
+import { DateReview } from "../components/planning/DateReview";
+import { DueTrials } from "../components/planning/DueTrials";
+import { LearningReview } from "../components/LearningReview";
+import { growthSections, type ReportSection } from "@lifeos/shared";
+import { ReportPreview } from "../components/planning/ReportPreview";
+import {ReviewActions} from "../components/planning/ReviewActions";
+import {ReviewTimeline} from "../components/ReviewTimeline";
+import { Textarea } from "@/components/ui/fields";
+import { QueryError } from "../components/ui/query-error";
+import { useFeedback } from "@/components/ui/overlays";
+import { saveShortcut, useWritingDraft } from "../hooks/useWritingDraft";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App } from "antd";
-import { LeftOutlined, RightOutlined } from "@ant-design/icons";
+import { Link } from "react-router-dom";
+import { LucideChevronLeft, LucideChevronRight } from "lucide-react";
 import { api } from "../lib/api";
 import type { WeeklyReport } from "../lib/types";
 import { Button, Chip, EmptyState, Fields, Field, Kpi, Loading, Panel, Row } from "../components/ui";
@@ -13,7 +26,12 @@ function yuan(n: number): string {
 }
 
 /** 周期键偏移：weekly "2026-W48" ±n 周；monthly "2026-11" ±n 月 */
-function shiftPeriod(kind: "weekly" | "monthly", key: string, delta: number): string {
+function shiftPeriod(kind: WeeklyReport["kind"], key: string, delta: number): string {
+  if(kind==="yearly")return String(Number(key)+delta)
+  if(kind==="quarterly"){
+    const index=Number(key.slice(0,4))*4+Number(key.slice(-1))-1+delta
+    return Math.floor(index/4)+"-Q"+(1+index%4)
+  }
   if (kind === "monthly") {
     const [y, m] = key.split("-").map(Number) as [number, number];
     const d = new Date(y, m - 1 + delta, 1);
@@ -33,11 +51,11 @@ function shiftPeriod(kind: "weekly" | "monthly", key: string, delta: number): st
 }
 
 export function ReportsPage() {
-  const { message } = App.useApp();
+  const { message } = useFeedback();
   const qc = useQueryClient();
-  const [kind, setKind] = useState<"weekly" | "monthly">("weekly");
+  const [kind, setKind] = useState<WeeklyReport["kind"]>("weekly");
   const [period, setPeriod] = useState<string | undefined>();
-  const [draft, setDraft] = useState("");
+  const cache = useWritingDraft<string | {value:string;version:string|null}>("reports");
   const alerts = useStagger<HTMLDivElement>();
 
   const report = useQuery({
@@ -45,39 +63,57 @@ export function ReportsPage() {
     queryFn: () => api.get<WeeklyReport>(`/reports?kind=${kind}${period ? `&period=${period}` : ""}`),
   });
 
-  useEffect(() => {
-    setDraft(report.data?.reflection?.content ?? "");
-  }, [report.data?.periodKey, report.data?.reflection?.content]);
+  const key = kind + "." + report.data?.periodKey;
+  const [choices, setChoices] = useState<Record<string, ReportSection[]>>({});
+  const sections = choices[key] ?? growthSections;
+  const savedText = report.data?.reflection?.content ?? "";
+  const stored = cache.read(key);
+  const draft = typeof stored==="string"?stored:stored?.value??savedText;
+  const version=report.data?.reflection?.updatedAt??null;
+  const base=typeof stored==="object"?stored.version:version;
+  const [fallback, setFallback] = useState<Record<string,string>>({});
+  const text = fallback[key] ?? draft;
 
   const saveReflection = useMutation({
-    mutationFn: () =>
-      api.post("/reports/reflection", {
+    mutationFn: (draft: string) =>
+      api.post<{kind:string;noteId:number;periodKey:string}>(draft.trim() ? "/reports/reflection" : "/reports/archive", {
         periodKey: report.data?.periodKey,
         kind,
         content: draft,
+        sections,
+        expectedUpdatedAt:base,
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["reports"] });
-      void message.success("复盘已保存");
+    onSuccess: async (result) => {
+      const savedKey = result.kind + "." + result.periodKey;
+      await qc.invalidateQueries({queryKey:["reports"]});
+      cache.write(savedKey);
+      setFallback(prev => { const next = {...prev}; delete next[savedKey]; return next; });
+      void qc.invalidateQueries({queryKey:["entity-links"]});
+      void qc.invalidateQueries({queryKey:["notes"]});
+      void qc.invalidateQueries({queryKey:["note-tags"]});
+      void message.success("已同步到笔记 · 成长复盘");
     },
-    onError: (e: Error) => void message.error(e.message),
+    onError: (e: Error) => {void message.error(e.message);void report.refetch()},
   });
 
   const r = report.data;
-  const dirty = r != null && draft !== (r.reflection?.content ?? "");
-  const isCurrent = period == null || period === r?.periodKey;
+  const dirty = r != null && text !== savedText;
+  const isCurrent = !r || r.periodKey >= r.currentPeriod;
+  const write=(value:string)=>{
+    if(value.length>20000){void message.error("复盘最多 20000 字");return}
+    setFallback(prev=>({...prev,[key]:value}));
+    cache.write(key,value===savedText?undefined:{value,version:base});
+  };
 
   return (
     <div>
       <PageHead
-        eyebrow="REVIEW"
-        title="周报月报"
-        desc="机器把事实摆出来，判断由你写"
+        title="周期复盘"
         actions={
           <>
             <div className="seg-ctl" style={{ alignItems: "center" }}>
               <button type="button" onClick={() => r && setPeriod(shiftPeriod(kind, r.periodKey, -1))} aria-label="上一周期">
-                <LeftOutlined style={{ fontSize: 11 }} />
+                <LucideChevronLeft style={{ fontSize: 11 }} />
               </button>
               <span className="mono" style={{ padding: "6px 10px", fontSize: "var(--fs-base)", color: "var(--text)" }}>
                 {r?.periodKey ?? "—"}
@@ -89,7 +125,7 @@ export function ReportsPage() {
                 aria-label="下一周期"
                 style={{ opacity: isCurrent ? 0.4 : 1 }}
               >
-                <RightOutlined style={{ fontSize: 11 }} />
+                <LucideChevronRight style={{ fontSize: 11 }} />
               </button>
             </div>
             <div className="seg-ctl">
@@ -113,12 +149,13 @@ export function ReportsPage() {
               >
                 月
               </button>
+              {(["quarterly","yearly"] as const).map(k=><button type="button" key={k} className={kind===k?"on":undefined} onClick={()=>{setKind(k);setPeriod(undefined)}}>{k==="quarterly"?"季":"年"}</button>)}
             </div>
           </>
         }
       />
 
-      {report.isLoading || !r ? (
+      {report.isError && !report.data ? <QueryError retry={() => report.refetch()} /> : report.isLoading || !r ? (
         <Loading label="LOADING REPORT" />
       ) : (
         <>
@@ -127,17 +164,23 @@ export function ReportsPage() {
           </div>
 
           <section className="kpi-grid">
-            <Kpi no="01" label="任务完成" value={r.tasks.done} delay={0} foot={<span>新建 {r.tasks.created} · 逾期 {r.tasks.overdue}</span>} />
+            <Kpi no="01" label="任务完成" value={r.tasks.done} delay={0} foot={<div>新建 {r.tasks.created} 项
+              {r.tasks.backlog ? <details>
+                <summary className="cursor-pointer">逾期 · {isCurrent ? "当前" : "期末"}未清 {r.tasks.backlog.closing}</summary>
+                期初积压 {r.tasks.backlog.opening} · 期内新增 {r.tasks.backlog.added}
+                <br/>按现有截止日回算，改期、重开或删除会影响历史数字。
+              </details> : <> · 逾期 {r.tasks.overdue}</>}
+            </div>} />
             <Kpi
               no="02"
               label="习惯打卡"
               value={r.habits.checkCount}
               delay={55}
-              foot={<span>{r.habits.items.length ? r.habits.items.map((h) => `${h.emoji}${h.weekCount}`).join(" · ") : "还没有习惯"}</span>}
+              foot={<span>{r.habits.items.length ? r.habits.items.map((h) => h.archived ? `${h.emoji}${h.name}（已归档）${h.weekCount}` : `${h.emoji}${h.weekCount}`).join(" · ") : "还没有习惯"}</span>}
             />
             <Kpi
               no="03"
-              label={kind === "weekly" ? "本周支出" : "本月支出"}
+              label={({weekly:"本周",monthly:"本月",quarterly:"本季",yearly:"本年"})[kind]+"支出"}
               value={yuan(r.ledger.expenseYuan).replace("¥", "")}
               unit="元"
               delay={110}
@@ -197,23 +240,83 @@ export function ReportsPage() {
             </Panel>
           </div>
 
+          {r.kind==="yearly" && <AnnualAreas key={"areas-"+key} year={r.periodKey}
+            disabled={saveReflection.isPending||base!==version} append={line=>{
+              if(text.split("\n").includes(line)){void message.info("已引用此记录");return}
+              const next=text+(text&&!text.endsWith("\n")?"\n":"")+line+"\n";
+              write(next);
+              requestAnimationFrame(()=>{
+                const field=document.getElementById("reflection-body");
+                if(field instanceof HTMLTextAreaElement&&field.value===next){
+                  field.focus();field.setSelectionRange(next.length,next.length);
+                }
+              });
+            }}/>}
+          {r.kind==="yearly" && <AnnualDecisions key={key} year={r.periodKey} text={text}
+            disabled={saveReflection.isPending||base!==version} append={next=>{
+              write(next);
+              requestAnimationFrame(()=>{
+                const field=document.getElementById("reflection-body");
+                if(field instanceof HTMLTextAreaElement&&field.value===next){
+                  field.focus();field.setSelectionRange(next.length,next.length);
+                }
+              });
+            }}/>}
+          {r.kind==="weekly" && <DateReview key={"dates-"+key} period={r.periodKey}
+            disabled={saveReflection.isPending||base!==version}
+            append={r.periodKey===r.currentPeriod?line=>{
+              if(text.split("\n").includes(line)){void message.info("已引用此记录");return}
+              write(text+(text&&!text.endsWith("\n")?"\n":"")+line+"\n")
+            }:undefined}/>}
+          {r.kind==="weekly" && <DueTrials key={"due-"+key} period={r.periodKey} current={r.periodKey===r.currentPeriod}/>}
+          {r.kind==="weekly" && <LearningReview key={"learning-"+key} period={r.periodKey}
+            writable={r.periodKey===r.currentPeriod} disabled={saveReflection.isPending||base!==version}
+            append={(line)=>{
+              const existing=text.split("\n").includes(line);
+              const next=existing?text:text+(text&&!text.endsWith("\n")?"\n":"")+line+"\n";
+              if(!existing)write(next);
+              if(next.length>20000)return;
+              if(existing)void message.info("已引用此记录");
+              requestAnimationFrame(()=>{
+                const field=document.getElementById("reflection-body");
+                if(field instanceof HTMLTextAreaElement&&field.value===next){
+                  field.focus();
+                  const end=existing?next.indexOf(line)+line.length:next.length;
+                  field.setSelectionRange(end,end);
+                }
+              });
+            }}/>}
+          <ReviewTimeline key={key} report={r} previous={shiftPeriod(kind,r.periodKey,-1)} activity={r.activity} disabled={saveReflection.isPending} append={line=>{
+            if(text.split("\n").includes(line)){void message.info("已引用此记录");return}
+            write(text+(text&&!text.endsWith("\n")?"\n":"")+line)
+          }}/>
           <div style={{ marginTop: 12 }}>
             <Panel no="07" title="我的复盘">
               <div className="panel-body-pad">
-                <textarea
+                <ReviewActions sections={sections} key={key} report={r} text={text} write={write} saving={saveReflection.isPending||(r.kind==="yearly"&&base!==version)}/>
+                {base!==version&&<p role="alert">原复盘已更新，草稿已保留。请先复制草稿，再丢弃草稿查看最新版本。</p>}
+                <Textarea
                   className="textarea"
+                  id="reflection-body"
                   placeholder="这个周期做得好的、卡住的、下个周期要改的一件事…"
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
+                  value={text} readOnly={saveReflection.isPending}
+                  onKeyDown={e => saveShortcut(e, () => {
+                    if (text.trim() && !saveReflection.isPending) saveReflection.mutate(text);
+                  })}
+                  onChange={e=>write(e.target.value)}
                   style={{ minHeight: 180 }}
                   maxLength={20000}
                 />
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 10 }}>
+                <ReportPreview key={key} report={r} text={text} disabled={saveReflection.isPending}
+                  sections={sections} change={value=>setChoices(prev=>({...prev,[key]:value}))}/>
+                <div style={{ display: "flex", flexWrap:"wrap", gap:8, alignItems: "center", justifyContent: "space-between", marginTop: 10 }}>
                   <span className="mono" style={{ fontSize: "var(--fs-xs)", color: "var(--text-3)" }}>
-                    {draft.length} / 20000
+                    {text.length} / 20000
                   </span>
-                  <Button variant="primary" disabled={!dirty || !draft.trim() || saveReflection.isPending} onClick={() => saveReflection.mutate()}>
-                    保存
+                  {saveReflection.data?.periodKey === r.periodKey && <Link to={"/notes?note="+saveReflection.data.noteId}>查看复盘笔记 →</Link>}
+                  {cache.status(key, () => setFallback(prev => ({...prev,[key]:savedText})))}
+                  <Button variant="primary" disabled={base!==version || saveReflection.isPending || (dirty && !text.trim())} onClick={() => saveReflection.mutate(text)}>
+                    {dirty && text.trim() ? "保存并沉淀" : "同步到笔记"}
                   </Button>
                 </div>
               </div>

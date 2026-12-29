@@ -20,6 +20,11 @@ export interface CalendarTime {
 }
 
 export interface Task extends CalendarTime {
+  startDay?: string | null;
+  predecessorIds?: number[];
+  blockedBy?: { id: number; title: string }[];
+  completedWithOpenChildren?: boolean;
+  cycleId?: number | null;
   id: number;
   title: string;
   notes?: string | null;
@@ -42,6 +47,15 @@ export interface Task extends CalendarTime {
   createdAt: string;
   updatedAt: string;
 }
+export interface ProjectTransferImpact {
+  expected: string;
+  affected: number;
+  innerLinks: number;
+  broken: {
+    before: { id: number; title: string };
+    after: { id: number; title: string };
+  }[];
+}
 
 /** GET /tasks/calendar 响应：可见日期范围内的任务 + 未完成的逾期任务 */
 export interface TaskCalendar {
@@ -49,10 +63,11 @@ export interface TaskCalendar {
   today: string;
   bounds: { start: string; end: string };
   tasks: Task[];
-  overdueOpen: Pick<Task, "id" | "title" | "dueDay">[];
+  overdueOpen: Pick<Task, "id" | "title" | "dueDay" | "updatedAt">[];
 }
 
 export interface CalendarEvent extends CalendarTime {
+  updatedAt?: string;
   id: number;
   title: string;
   kind: "meeting" | "appointment" | "trip" | "other";
@@ -74,6 +89,7 @@ export interface TaskRecurrence {
   milestoneId: number | null;
   milestone: { id: number; title: string } | null;
   cadence: "daily" | "weekly" | "monthly";
+  catchUp: "all" | "latest" | "skip";
   interval: number;
   nextDay: string;
   active: boolean;
@@ -169,11 +185,15 @@ export interface DiaryEntry {
 }
 
 export interface Goal {
+  requiresEvidence?: boolean;
+  objective?: string | null;
   id: number;
   title: string;
   why?: string | null;
   targetValue: number;
   progressValue: number;
+  baseline?: number | null;
+  precision?: number;
   unit?: string | null;
   deadline?: string | null;
   stage: "active" | "done" | "archived";
@@ -186,7 +206,7 @@ export interface GoalProgress {
   id: number;
   delta: number;
   valueAfter: number;
-  source: "bump" | "manual";
+  source: "bump" | "manual" | "tasks" | "reading";
   createdAt: string;
 }
 
@@ -201,14 +221,17 @@ export interface EntityLink {
   route: string;
   relation: "related" | "blocks";
   direction: "incoming" | "outgoing";
+  beforeId?: number;
+  afterId?: number;
 }
 
 export interface OverviewToday {
   tasks: {
+    dueToday: number;
     openCount: number;
     doneToday: number;
     overdueCount: number;
-    topOpen: Task[];
+    topOpen: (Task & {questionId?:number|null;trialId?:number|null;completedParents?:{id:number;title:string}[]})[];
   };
   habits: {
     total: number;
@@ -230,10 +253,13 @@ export interface OverviewToday {
   };
   diary: { id: number; day: string; mood?: string | null; heading?: string | null; body: string } | null;
   goals: {
+    requiresEvidence?: boolean;
     id: number;
     title: string;
     current: number;
     target: number;
+    baseline?: number | null;
+    precision?: number;
     unit?: string | null;
     deadline?: string | null;
     percent: number;
@@ -254,7 +280,7 @@ export interface OverviewToday {
   lifeos: {
     renewalsExpiring: { id: number; name: string; category: string; dueDay: string }[];
     inboxNotes: number;
-    projects: { id: number; name: string; status: string; nextAction: string | null }[];
+    projects: { id: number; name: string; status: string; nextAction: string | null; goals?:{id:number;title:string}[];nextTask?:(CalendarTime&{id:number;title:string;doneAt:string|null;blocked:boolean})|null }[];
   };
   /** 健康摘要：今日记录 + 本周运动达成 */
   health: {
@@ -329,7 +355,7 @@ export interface MonitorHistory {
 
 // ---------- LifeOS 补充模块 ----------
 
-export type ProjectStatus = "idea" | "active" | "paused" | "done";
+export type ProjectStatus = "idea" | "active" | "paused" | "done" | "archived";
 
 export interface Project {
   createdAt: string;
@@ -340,7 +366,7 @@ export interface Project {
   dueDay: string | null;
   entryUrl: string | null;
   note: string | null;
-  /** 任务进度：项目下全部任务（含子任务）的完成占比 */
+  /** 任务进度按末级任务计算 */
   taskTotal: number;
   taskDone: number;
   taskOpen: number;
@@ -351,6 +377,7 @@ export interface Project {
   milestoneTotal: number;
   milestoneDone: number;
   openTaskCount?: number;
+  attention?: { blocked: number; nextMilestone: string | null; idleDays: number; lastCompletionDay: string | null };
   incomeYuan: number;
   expenseYuan: number;
   profitYuan: number;
@@ -374,8 +401,27 @@ export interface Milestone {
   percent: number;
 }
 
+export type CycleSnapshot = Pick<Task, "id" | "title" | "doneAt" | "dueDay" | "parent" | "milestone"> & {
+  createdAt?: string;
+  reason?: string;
+  destination?: {name:string;startDay:string;endDay:string} | null;
+};
+export interface Cycle {
+  id: number;
+  name: string;
+  goal: string;
+  startDay: string;
+  endDay: string;
+  closedAt: string | null;
+  snapshot: CycleSnapshot[] | null;
+  opening?: {recordedAt:string;tasks:{id:number;title:string;createdAt:string}[]};
+  corrections?: {taskId:number;title:string;at:string;from:string;to:string}[];
+}
+
 /** GET /projects/:id 响应：项目工作区所需的全部数据 */
 export interface ProjectDetail {
+  nextTaskId?:number|null;
+  cycles: Cycle[];
   project: Project;
   milestones: Milestone[];
   /** 项目下全部任务（顶层 + 子任务），前端据此组树 / 看板 */
@@ -384,6 +430,8 @@ export interface ProjectDetail {
 }
 
 export interface Note {
+  outcomeRecord?:boolean;
+  reportKey?: string | null;
   id: number;
   title: string;
   body: string;
@@ -405,6 +453,7 @@ export interface Renewal {
   dueDay: string;
   remindDaysBefore: number;
   cycleDays: number | null;
+  calendarPeriod?: "month" | "year" | null;
   note: string | null;
   daysLeft: number;
   expiring: boolean;
@@ -492,12 +541,35 @@ export interface SearchResult {
   groups: { type: string; label: string; items: SearchHit[] }[];
 }
 
+export type QuarterMeasurement={id:number;createdAt:string;valueAfter:number;source:string};
+export type QuarterResult={
+  version?:string; history?:{id:number;createdAt:string;title:string}[];
+  id:number; title:string; created:boolean; changed:boolean;
+  opening:QuarterMeasurement|null; last:QuarterMeasurement|null;
+  records:{id:number;kind:string;seconds:number|null}[];
+};
 export interface WeeklyReport {
+  actions?: {
+    id: number; title: string; doneAt: string | null;
+    project?: { id: number; name: string; status: string } | null;
+    next?: { id: number; title: string } | null;
+  }[];
+  currentPeriod:string;
+  activity:{
+    quarter?:QuarterResult[];
+    results?: Array<{ id:number; title:string; archived?:boolean; plan:string; projects:{id:number; name:string}[];
+      records:{id:number;kind:"work"|"feedback"|"confirm"|"obstacle"|"resolution";text:string;resolved?:boolean;carried?:boolean}[] }>;
+    projects?: Array<{id:number; name:string; tasks:{id:number; title:string}[]; goals:{id:number; title:string; delta:number}[]}>;
+    seconds:number;
+    events:Array<{kind:"task"|"note"|"focus"|"goal";title:string;at:string;route:string;seconds?:number;
+      measurement?: { value: number; currentTarget: number; unit: string | null }}>;
+    areas:Array<{id:number;title:string;seconds:number}>;
+  };
   periodKey: string;
-  kind: "weekly" | "monthly";
+  kind: "weekly" | "monthly" | "quarterly" | "yearly";
   bounds: { start: string; end: string };
-  tasks: { done: number; created: number; overdue: number };
-  habits: { checkCount: number; items: Array<{ name: string; emoji: string; weekCount: number }> };
+  tasks: { done: number; created: number; overdue: number; backlog?: { opening:number; added:number; closing:number } };
+  habits: { checkCount: number; items: Array<{ name: string; emoji: string; weekCount: number; archived?: boolean }> };
   ledger: { incomeYuan: number; expenseYuan: number; balanceYuan: number };
   notes: { created: number };
   health: {
@@ -519,5 +591,5 @@ export interface WeeklyReport {
       reason: string;
     }>;
   };
-  reflection: { id: number; content: string } | null;
+  reflection: { id: number; content: string; updatedAt:string } | null;
 }

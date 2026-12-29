@@ -1,3 +1,4 @@
+import {recycle} from "../backup/recycle";
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query } from "@nestjs/common";
 import { z } from "zod";
 import { PrismaService } from "../../prisma/prisma.service";
@@ -82,7 +83,6 @@ export class LeadsController {
 
   @Delete(":id")
   async remove(@Param("id", ParseIntPipe) id: number) {
-    await this.db.lead.delete({ where: { id } });
-    return { ok: true };
+    return recycle(this.db,"lead",id);
   }
 }

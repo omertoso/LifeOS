@@ -1,7 +1,10 @@
+import { useFeedback, WorkspaceDialog, ConfirmAction } from "@/components/ui/overlays";
+import { DateField, TextInput, Textarea } from "@/components/ui/fields";
+import { Combobox } from "@/components/ui/combobox";
+import { useWorkspaceForm, useFieldValue, WorkspaceForm, FormField } from "@/components/ui/form";
 import { useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { App, DatePicker, Form, Input, Modal, Popconfirm, Select } from "antd";
-import { DeleteOutlined } from "@ant-design/icons";
+import { LucideTrash2 } from "lucide-react";
 import dayjs, { type Dayjs } from "dayjs";
 import { api } from "../../lib/api";
 import { allDay, timeSlot } from "../../lib/calendar";
@@ -35,12 +38,12 @@ export function CalendarEventModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { message } = App.useApp();
+  const { message } = useFeedback();
   const qc = useQueryClient();
-  const [form] = Form.useForm<Values>();
-  const startDay = Form.useWatch("startDay", form);
+  const form = useWorkspaceForm<Values>();
+  const startDay = useFieldValue("startDay", form);
 
-  const endDay = Form.useWatch("endDay", form);
+  const endDay = useFieldValue("endDay", form);
   const singleDay = !endDay || startDay?.isSame(endDay, "day");
 
   useEffect(() => {
@@ -89,7 +92,7 @@ export function CalendarEventModal({
   const submit = () => void form.validateFields().then((values) => save.mutate(values)).catch(() => undefined);
 
   return (
-    <Modal
+    <WorkspaceDialog
       title={editing ? "编辑日历事项" : "新建日历事项"}
       open={open}
       onCancel={onClose}
@@ -100,9 +103,9 @@ export function CalendarEventModal({
       footer={
         <div style={{ display: "flex", justifyContent: "space-between" }}>
           {editing ? (
-            <Popconfirm title="删除这条日历事项？" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => remove.mutate()}>
-              <Button variant="danger" icon={<DeleteOutlined />}>删除</Button>
-            </Popconfirm>
+            <ConfirmAction title="删除这条日历事项？" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => remove.mutate()}>
+              <Button variant="danger" icon={<LucideTrash2 />}>删除</Button>
+            </ConfirmAction>
           ) : <span />}
           <div style={{ display: "flex", gap: 8 }}>
             <Button onClick={onClose}>取消</Button>
@@ -110,39 +113,38 @@ export function CalendarEventModal({
           </div>
         </div>
       }
-      destroyOnHidden
     >
-      <Form form={form} layout="vertical" preserve={false}>
-        <Form.Item name="title" label="事项名称" rules={[{ required: true, whitespace: true, message: "事项名称不能为空" }]}>
-          <Input maxLength={200} placeholder="会议、预约、出行…" />
-        </Form.Item>
+      <WorkspaceForm form={form}>
+        <FormField name="title" label="事项名称" rules={[{ required: true, whitespace: true, message: "事项名称不能为空" }]}>
+          <TextInput maxLength={200} placeholder="会议、预约、出行…" />
+        </FormField>
         <div className="grid grid-cols-2 gap-x-3">
-          <Form.Item name="kind" label="类型">
-            <Select options={[
+          <FormField name="kind" label="类型">
+            <Combobox options={[
               { value: "meeting", label: "会议" },
               { value: "appointment", label: "预约" },
               { value: "trip", label: "出行" },
               { value: "other", label: "其他" },
             ]} />
-          </Form.Item>
-          <Form.Item name="projectId" label="关联项目">
+          </FormField>
+          <FormField name="projectId" label="关联项目">
             <ProjectField />
-          </Form.Item>
+          </FormField>
         </div>
         <div className="grid grid-cols-2 gap-x-3">
-          <Form.Item name="startDay" label="开始日期" rules={[{ required: true, message: "请选择开始日期" }]}>
-            <DatePicker style={{ width: "100%" }} allowClear={false} />
-          </Form.Item>
-          <Form.Item name="endDay" label="结束日期（可选）">
-            <DatePicker style={{ width: "100%" }} disabledDate={(date) => Boolean(startDay && date.isBefore(startDay, "day"))} />
-          </Form.Item>
+          <FormField name="startDay" label="开始日期" rules={[{ required: true, message: "请选择开始日期" }]}>
+            <DateField style={{ width: "100%" }} allowClear={false} />
+          </FormField>
+          <FormField name="endDay" label="结束日期（可选）">
+            <DateField style={{ width: "100%" }} disabledDate={(date) => Boolean(startDay && date.isBefore(startDay, "day"))} />
+          </FormField>
         </div>
-        {singleDay ? <Form.Item name="slot" label="时间段"><TimeField /></Form.Item>
+        {singleDay ? <FormField name="slot" label="时间段"><TimeField /></FormField>
           : <p className="cal-help">跨天日程将显示在全天栏。</p>}
-        <Form.Item name="note" label="备注">
-          <Input.TextArea rows={3} maxLength={2000} placeholder="地点、准备事项或相关说明" />
-        </Form.Item>
-      </Form>
-    </Modal>
+        <FormField name="note" label="备注">
+          <Textarea rows={3} maxLength={2000} placeholder="地点、准备事项或相关说明" />
+        </FormField>
+      </WorkspaceForm>
+    </WorkspaceDialog>
   );
 }

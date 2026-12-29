@@ -21,7 +21,7 @@ function clip(text: string | null | undefined, max = 60): string | null {
 }
 
 /**
- * 全局搜索：一次请求跨 11 张表检索。
+ * 全局搜索：一次请求按业务类型检索。
  * SQLite 的 contains 即 LIKE，中文按字面匹配足够；单用户本地数据量小，不需要 FTS。
  */
 @Controller("search")
@@ -29,11 +29,11 @@ export class SearchController {
   constructor(private readonly db: PrismaService) {}
 
   @Get()
-  async search(@Query("q") q?: string) {
+  async search(@Query("q") q?: string, @Query("scope") scope?: string) {
     const kw = (q ?? "").trim();
     if (kw.length < 1) return { q: kw, total: 0, groups: [] };
 
-    const [tasks, notes, diary, ledger, contacts, projects, milestones, goals, habits, renewals, leads] = await Promise.all([
+    const [tasks, notes, diary, ledger, contacts, projects, milestones, goals, habits, renewals, leads, highlights] = await Promise.all([
       this.db.task.findMany({
         where: { OR: [{ title: { contains: kw } }, { notes: { contains: kw } }, { tag: { contains: kw } }] },
         orderBy: { createdAt: "desc" },
@@ -54,7 +54,7 @@ export class SearchController {
         orderBy: [{ spentOn: "desc" }, { id: "desc" }],
         take: PER_GROUP,
       }),
-      this.db.contact.findMany({
+      scope === "workbench" ? [] : this.db.contact.findMany({
         where: {
           OR: [
             { name: { contains: kw } },
@@ -94,10 +94,16 @@ export class SearchController {
         orderBy: { dueDay: "asc" },
         take: PER_GROUP,
       }),
-      this.db.lead.findMany({
+      scope === "workbench" ? [] : this.db.lead.findMany({
         where: { OR: [{ name: { contains: kw } }, { source: { contains: kw } }, { nextAction: { contains: kw } }, { note: { contains: kw } }] },
         orderBy: { createdAt: "desc" },
         take: PER_GROUP,
+      }),
+      this.db.readingHighlight.findMany({
+        where: { note: { contains: kw } },
+        orderBy: { id: "desc" },
+        take: PER_GROUP,
+        select: { id: true, articleId: true, paragraph: true, note: true, article: { select: { title: true } } },
       }),
     ]);
 
@@ -129,7 +135,7 @@ export class SearchController {
         id: n.id,
         title: n.title,
         subtitle: [n.tags ? `#${n.tags.split(",").join(" #")}` : null, clip(n.body)].filter(Boolean).join(" — ") || null,
-        route: "/notes",
+        route: `/notes?note=${n.id}`,
       })),
     );
     push(
@@ -240,6 +246,15 @@ export class SearchController {
         route: "/leads",
       })),
     );
+
+    push("reading", "阅读批注", highlights.map(h => ({
+      type: "reading",
+      label: "阅读批注",
+      id: h.id,
+      title: h.article.title,
+      subtitle: `第 ${h.paragraph + 1} 段 · ${clip(h.note) ?? ""}`,
+      route: `/reading?article=${h.articleId}&paragraph=${h.paragraph}`,
+    })));
 
     return { q: kw, total: groups.reduce((s, g) => s + g.items.length, 0), groups };
   }

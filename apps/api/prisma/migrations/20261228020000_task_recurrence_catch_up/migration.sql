@@ -1,0 +1,1 @@
+ALTER TABLE "TaskRecurrence" ADD COLUMN "catchUp" TEXT NOT NULL DEFAULT 'all';

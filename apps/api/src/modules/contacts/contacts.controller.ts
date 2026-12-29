@@ -1,3 +1,4 @@
+import {recycle} from "../backup/recycle";
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query } from "@nestjs/common";
 import { z } from "zod";
 import { isRealDay } from "@lifeos/shared";
@@ -151,9 +152,7 @@ export class ContactsController {
 
   @Delete(":id")
   async remove(@Param("id", ParseIntPipe) id: number) {
-    await this.db.entityLink.deleteMany({ where: { OR: [{ sourceType: "contact", sourceId: id }, { targetType: "contact", targetId: id }] } });
-    await this.db.contact.delete({ where: { id } }); // 互动记录级联删除
-    return { ok: true };
+    return recycle(this.db,"contact",id);
   }
 
   /** 记一次互动，并把人档案里的最近联系日推到这次 */

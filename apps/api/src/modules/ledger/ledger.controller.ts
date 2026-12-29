@@ -1,3 +1,4 @@
+import {recycle} from "../backup/recycle";
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query } from "@nestjs/common";
 import { z } from "zod";
 import { isRealDay } from "@lifeos/shared";
@@ -73,8 +74,7 @@ export class LedgerController {
 
   @Delete(":id")
   async remove(@Param("id", ParseIntPipe) id: number) {
-    await this.db.ledgerEntry.delete({ where: { id } });
-    return { ok: true };
+    return recycle(this.db,"ledger",id);
   }
 
   /** 导入一份钱迹 CSV。同一账单号再次导入会更新，不会重复。手记的账不动。 */

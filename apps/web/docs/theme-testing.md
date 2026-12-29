@@ -24,11 +24,11 @@ PLAYWRIGHT_PATH=/path/to/node_modules/playwright/index.mjs pnpm --filter @lifeos
 
 **静态契约**（`scripts/check-theme-contract.mjs`）
 - `styles/*.css` 除 `tokens.css` 外不允许出现硬编码 `rgba()` / `#hex`。写死的颜色必然在某个主题下失效
-- 9 个会被 AntD reset 注入默认色的选择器（`.page-title` `.kpi-value` `.field-v` 等）必须显式声明 `color`
+- 9 个会被 浏览器 reset 注入默认色的选择器（`.page-title` `.kpi-value` `.field-v` 等）必须显式声明 `color`
 
 **运行时测试**（`scripts/test-theme.mjs`）
 - 16 个页面 × 18 类文字，逐处计算与实际背景的对比度，要求 ≥ 4.5:1（WCAG AA 正文）
-- 正文类文字色必须等于该主题的 `--text` token，捕获"变量切了但组件继承 AntD 默认色"的残留
+- 正文类文字色必须等于该主题的 `--text` token，捕获"变量切了但组件继承 旧组件默认色"的残留
 - `data-theme` / `localStorage` / 切换按钮文案三者一致
 - dark → light → dark 连续切换三次，断言无颜色残留
 
@@ -36,7 +36,7 @@ PLAYWRIGHT_PATH=/path/to/node_modules/playwright/index.mjs pnpm --filter @lifeos
 
 截图症状：按钮显示「深色」（说明 `mode === 'light'`），但背景是深色、标题文字发暗。
 
-实测发现 `--bg` / `--text` 变量都切换正确，但 `.page-title` 的计算色是 `rgba(0, 0, 0, 0.88)`——AntD 的默认色。静态检查抓不到（选择器存在、语法正确），只有实测计算样式才能发现。
+实测发现 `--bg` / `--text` 变量都切换正确，但 `.page-title` 的计算色是 `rgba(0, 0, 0, 0.88)`——旧组件的默认色。静态检查抓不到（选择器存在、语法正确），只有实测计算样式才能发现。
 
 修复后运行时测试又抓出两个静态检查漏掉的：
 - `.side-name` 侧栏字标在深色下对比度 1.25:1

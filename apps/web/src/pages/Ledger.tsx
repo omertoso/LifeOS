@@ -1,14 +1,20 @@
-import { useMemo, useRef, useState } from "react";
+import {readLocal,writeLocal} from "../components/workbench/context";
+import { QueryError } from "../components/ui/query-error";
+import { useFeedback, WorkspaceDialog } from "@/components/ui/overlays";
+import { DateField, TextInput, NumberInput } from "@/components/ui/fields";
+import { Combobox } from "@/components/ui/combobox";
+import { useWorkspaceForm, useFieldValue, WorkspaceForm, FormField } from "@/components/ui/form";
+import { Segmented } from "@/components/ui/index";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select } from "antd";
-import { DeleteOutlined, EditOutlined, LeftOutlined, RightOutlined } from "@ant-design/icons";
-import { LEDGER_CATEGORY_EMOJI, localMonth, shiftMonth } from "@lifeos/shared";
+import { LucideUpload, LucideChevronLeft, LucideChevronRight } from "lucide-react";
+import { LEDGER_CATEGORY_EMOJI, localDay, localMonth, shiftMonth } from "@lifeos/shared";
 import dayjs from "dayjs";
 import { api } from "../lib/api";
-import { prettyDay, yuan } from "../lib/format";
+import { yuan } from "../lib/format";
 import type { LedgerEntry, LedgerSummary, Project } from "../lib/types";
-import { Button, CatList, Chip, EmptyState, Fields, Field, Loading, Panel, Row } from "../components/ui";
-import { useStagger } from "../components/motion/Reveal";
+import { Button, CatList, EmptyState, Fields, Field, Loading, Panel } from "../components/ui";
+import {EntryTable} from "../components/ledger/EntryTable";
 import { PageHead } from "../components/layout/PageHead";
 
 interface EntryFormValues {
@@ -20,55 +26,18 @@ interface EntryFormValues {
   projectId?: number | null;
 }
 
-/** 近 6 个月趋势：收入 / 支出双柱（量值图表用蓝，支出用中性灰） */
-function TrendBars({ trend }: { trend: LedgerSummary["trend"] }) {
-  const max = Math.max(1, ...trend.map((t) => Math.max(t.incomeYuan, t.expenseYuan)));
-  return (
-    <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 8, padding: "4px 2px" }}>
-      {trend.map((t) => (
-        <div key={t.month} style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-          <div style={{ display: "flex", height: 96, width: "100%", alignItems: "flex-end", justifyContent: "center", gap: 3 }}>
-            <div
-              className="chart-column"
-              title={`收入 ${yuan(t.incomeYuan)}`}
-              style={{
-                width: 9,
-                minHeight: 2,
-                height: `${(t.incomeYuan / max) * 100}%`,
-                background: "var(--blue)",
-                transition: "height var(--t-slow) var(--ease)",
-              }}
-            />
-            <div
-              className="chart-column"
-              title={`支出 ${yuan(t.expenseYuan)}`}
-              style={{
-                width: 9,
-                minHeight: 2,
-                height: `${(t.expenseYuan / max) * 100}%`,
-                background: "var(--text-3)",
-                transition: "height var(--t-slow) var(--ease)",
-              }}
-            />
-          </div>
-          <span className="mono" style={{ fontSize: "var(--fs-micro)", color: "var(--text-3)" }}>
-            {t.month.slice(5)}月
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
+const TrendBars=lazy(()=>import("../components/ledger/TrendBars"));
 
 export function LedgerPage() {
-  const { message } = App.useApp();
+  const { message } = useFeedback();
   const qc = useQueryClient();
+  const [lastImport,stamp]=useState(()=>readLocal<string>("qianji.import",""))
   const [month, setMonth] = useState(localMonth());
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<LedgerEntry | null>(null);
   const [projectFilter, setProjectFilter] = useState<string | undefined>();
-  const [form] = Form.useForm<EntryFormValues>();
-  const list = useStagger<HTMLDivElement>();
+  const form = useWorkspaceForm<EntryFormValues>();
+
   const fileRef = useRef<HTMLInputElement>(null);
 
   const entries = useQuery({
@@ -86,6 +55,8 @@ export function LedgerPage() {
 
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ["ledger"] });
+    void qc.invalidateQueries({ queryKey: ["ledger-summary"] });
+    void qc.invalidateQueries({ queryKey: ["project-detail"] });
     void qc.invalidateQueries({ queryKey: ["overview"] });
     void qc.invalidateQueries({ queryKey: ["projects"] });
   };
@@ -119,6 +90,7 @@ export function LedgerPage() {
     mutationFn: (csv: string) => api.post<{ imported: number; updated: number; skipped: number }>("/ledger/import", { csv }),
     onSuccess: (result) => {
       invalidate();
+      if(result.imported+result.updated>0){const now=localDay();writeLocal("qianji.import",now);stamp(now)}
       void message.success(`导入 ${result.imported} 笔，更新 ${result.updated} 笔，跳过 ${result.skipped} 笔`);
     },
     onError: (e: Error) => void message.error(e.message),
@@ -141,20 +113,21 @@ export function LedgerPage() {
     importCsv.mutate(csv);
   };
 
-  const kind = Form.useWatch("kind", form) ?? "expense";
+  const kind = useFieldValue("kind", form) ?? "expense";
   const categoryOptions = useMemo(() => {
     const list = summary.data?.categories[kind] ?? [];
     return list.map((c) => ({ value: c, label: `${LEDGER_CATEGORY_EMOJI[c] ?? "📦"} ${c}` }));
   }, [summary.data, kind]);
 
   const submitForm = async () => {
-    const values = await form.validateFields();
+    const values = await form.validateFields().catch(() => null);
+    if (!values) return;
     const body = {
       kind: values.kind,
       amount: values.amount,
       category: values.category,
       day: values.day.format("YYYY-MM-DD"),
-      memo: values.memo || null,
+      memo: values.memo?.trim() || (editing ? null : undefined),
       projectId: values.projectId ?? null,
     };
     if (editing) updateEntry.mutate({ id: editing.id, body });
@@ -193,9 +166,7 @@ export function LedgerPage() {
   return (
     <div>
       <PageHead
-        eyebrow="LEDGER"
-        title="记账"
-        desc="钱迹按月导入后，在这里看分类和近 6 个月走势"
+        title="记账" desc={lastImport?"本机最近导入钱迹 · "+lastImport:undefined}
         actions={
           <>
             <input
@@ -208,13 +179,13 @@ export function LedgerPage() {
                 e.target.value = "";
               }}
             />
-            <Button variant="ghost" disabled={importCsv.isPending} onClick={() => fileRef.current?.click()}>
+            <Button variant="primary" icon={<LucideUpload/>} disabled={importCsv.isPending} onClick={() => fileRef.current?.click()}>
               导入钱迹
             </Button>
             <Button variant="ghost" onClick={() => void exportMonth()}>导出本月</Button>
             <div className="seg-ctl" style={{ alignItems: "center" }}>
               <button type="button" onClick={() => setMonth((m) => shiftMonth(m, -1))} aria-label="上一月">
-                <LeftOutlined style={{ fontSize: 11 }} />
+                <LucideChevronLeft style={{ fontSize: 11 }} />
               </button>
               <span className="mono" style={{ padding: "6px 10px", fontSize: "var(--fs-base)", color: "var(--text)" }}>
                 {month.replace("-", " / ")}
@@ -226,15 +197,15 @@ export function LedgerPage() {
                 aria-label="下一月"
                 style={{ opacity: month >= localMonth() ? 0.4 : 1 }}
               >
-                <RightOutlined style={{ fontSize: 11 }} />
+                <LucideChevronRight style={{ fontSize: 11 }} />
               </button>
             </div>
-            <Button variant="primary" onClick={openCreate}>记一笔</Button>
+            <Button variant="ghost" onClick={openCreate}>记一笔</Button>
           </>
         }
       />
 
-      {summary.isLoading || entries.isLoading ? (
+      {summary.isError && !summary.data ? <QueryError retry={() => summary.refetch()} /> : entries.isError && !entries.data ? <QueryError retry={() => entries.refetch()} /> : summary.isLoading || entries.isLoading ? (
         <Loading label="LOADING LEDGER" />
       ) : (
         <>
@@ -279,14 +250,15 @@ export function LedgerPage() {
                     支出
                   </span>
                 </div>
-                <TrendBars trend={s?.trend ?? []} />
+                <Suspense fallback={<div className="h-36"><Loading /></div>}><TrendBars trend={s?.trend ?? []} /></Suspense>
               </div>
             </Panel>
           </div>
 
           <div className="filter-bar">
-            <Select
+            <Combobox
               allowClear
+              aria-label="按项目筛选"
               placeholder="按项目筛选"
               style={{ minWidth: 160 }}
               value={projectFilter}
@@ -303,52 +275,15 @@ export function LedgerPage() {
 
           <Panel no="04" title="流水明细" count={`${rows.length} 笔`}>
             {rows.length === 0 ? (
-              <EmptyState code="NO ENTRIES">本月还没有记录。从钱迹导出 CSV 后点「导入钱迹」，分类和趋势会出现在上面</EmptyState>
+              <EmptyState code="NO ENTRIES">本月暂无记录</EmptyState>
             ) : (
-              <div ref={list.ref} className={list.className}>
-                {rows.map((e) => (
-                  <Row
-                    key={e.id}
-                    title={
-                      <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <span>{LEDGER_CATEGORY_EMOJI[e.category] ?? "📦"}</span>
-                        <span>{e.category}</span>
-                        {e.externalId && <Chip>钱迹</Chip>}
-                        {e.project && <Chip tone="blue">{e.project.name}</Chip>}
-                        {e.memo && <span style={{ color: "var(--text-3)", fontSize: "var(--fs-xs)" }}>{e.memo}</span>}
-                      </span>
-                    }
-                    sub={prettyDay(e.spentOn)}
-                    right={
-                      <span className="row-fields">
-                        <span
-                          className="mono"
-                          style={{ fontSize: "var(--fs-lg)", color: e.kind === "income" ? "var(--green)" : "var(--text)" }}
-                        >
-                          {e.kind === "income" ? "+" : "-"}
-                          {yuan(e.cents / 100, false)}
-                        </span>
-                        <Button variant="icon" ariaLabel="编辑" onClick={() => openEdit(e)} icon={<EditOutlined />} />
-                        <Popconfirm
-                          title="删除这笔记录？"
-                          okText="删除"
-                          cancelText="取消"
-                          okButtonProps={{ danger: true }}
-                          onConfirm={() => removeEntry.mutate(e.id)}
-                        >
-                          <Button variant="icon" ariaLabel="删除" className="is-danger" icon={<DeleteOutlined />} />
-                        </Popconfirm>
-                      </span>
-                    }
-                  />
-                ))}
-              </div>
+              <EntryTable rows={rows} edit={openEdit} remove={id=>removeEntry.mutate(id)}/>
             )}
           </Panel>
         </>
       )}
 
-      <Modal
+      <WorkspaceDialog
         title={editing ? "编辑这笔记录" : "记一笔"}
         open={creating || Boolean(editing)}
         onCancel={() => {
@@ -358,42 +293,40 @@ export function LedgerPage() {
         onOk={() => void submitForm()}
         okText="保存"
         cancelText="取消"
-        destroyOnHidden
         confirmLoading={createEntry.isPending || updateEntry.isPending}
       >
-        <Form form={form} layout="vertical">
-          <Form.Item name="kind" label="类型" initialValue="expense">
+        <WorkspaceForm form={form}>
+          <FormField name="kind" label="类型" initialValue="expense">
             <Segmented
-              block
               options={[
                 { label: "支出", value: "expense" },
                 { label: "收入", value: "income" },
               ]}
             />
-          </Form.Item>
+          </FormField>
           <div className="grid grid-cols-2 gap-x-3">
-            <Form.Item name="amount" label="金额（元）" rules={[{ required: true, message: "请输入金额" }]}>
-              <InputNumber min={0.01} max={9999999} step={0.5} style={{ width: "100%" }} placeholder="0.00" />
-            </Form.Item>
-            <Form.Item name="day" label="日期" initialValue={dayjs()} rules={[{ required: true }]}>
-              <DatePicker style={{ width: "100%" }} allowClear={false} />
-            </Form.Item>
+            <FormField name="amount" label="金额（元）" rules={[{ required: true, message: "请输入金额" }]}>
+              <NumberInput min={0.01} max={9999999} step={0.5} style={{ width: "100%" }} placeholder="0.00" />
+            </FormField>
+            <FormField name="day" label="日期" initialValue={dayjs()} rules={[{ required: true }]}>
+              <DateField style={{ width: "100%" }} allowClear={false} />
+            </FormField>
           </div>
-          <Form.Item name="category" label="分类" rules={[{ required: true, message: "请选择分类" }]}>
-            <Select options={categoryOptions} placeholder="选择分类" showSearch />
-          </Form.Item>
-          <Form.Item name="projectId" label="所属项目（可选）">
-            <Select
+          <FormField name="category" label="分类" rules={[{ required: true, message: "请选择分类" }]}>
+            <Combobox options={categoryOptions} placeholder="选择分类" showSearch />
+          </FormField>
+          <FormField name="projectId" label="所属项目（可选）">
+            <Combobox
               allowClear
               placeholder="挂到某个项目下，用于按项目看收支"
               options={(projects.data ?? []).map((p) => ({ label: p.name, value: p.id }))}
             />
-          </Form.Item>
-          <Form.Item name="memo" label="备注">
-            <Input placeholder="和谁、买了什么（可选）" maxLength={200} />
-          </Form.Item>
-        </Form>
-      </Modal>
+          </FormField>
+          <FormField name="memo" label="备注">
+            <TextInput placeholder="和谁、买了什么（可选）" maxLength={200} />
+          </FormField>
+        </WorkspaceForm>
+      </WorkspaceDialog>
     </div>
   );
 }

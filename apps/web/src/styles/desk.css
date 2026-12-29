@@ -1,0 +1,113 @@
+.desk-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.desk-tools,
+.desk-entry,
+.desk-recent,
+.desk-launch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.desk-tools {
+  flex-wrap: wrap;
+}
+.desk-entry {
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.desk-entry:last-child {
+  border-bottom: 0;
+}
+.desk-entry:hover,
+.desk-launch:hover,
+.desk-recent a:hover {
+  background: var(--surface-hover);
+}
+.desk-launch {
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: var(--radius-control);
+  font-size: 13px;
+}
+.desk-recent {
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.desk-recent :is(button, a) {
+  display: block;
+  max-width: min(225px, 100%);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  background: var(--pane-bg);
+  padding: 5px 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+}
+.desk-recent button,
+.desk-start:hover {
+  color: var(--yellow-ink);
+}
+.desk-start {
+  color: var(--text-3);
+  padding: 3px;
+  font-size: 18px;
+  line-height: 1;
+}
+.desk-clock {
+  text-align: center;
+  background: var(--control-bg);
+  padding: 24px 10px;
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  outline-offset: 2px;
+}
+.desk-clock h2 {
+  font-size: 17px;
+  font-weight: 500;
+}
+.desk-clock strong {
+  display: block;
+  font: 500 clamp(36px, 10vw, 68px) / 1.6 var(--f-mono);
+  letter-spacing: -0.05em;
+  color: var(--yellow-ink);
+}
+.desk-clock small {
+  display: block;
+  color: var(--text-3);
+  margin-top: 14px;
+}
+@media (max-width: 640px) {
+  .desk-launch span {
+    display: none;
+  }
+  .desk-launch,
+  .desk-start {
+    min-height: 36px;
+    min-width: 28px;
+    justify-content: center;
+  }
+  .desk-entry {
+    padding: 10px;
+    gap: 5px;
+  }
+  .desk-tools {
+    gap: 6px;
+  }
+  .desk-recent {
+    flex-wrap: nowrap;
+    overflow: auto;
+  }
+  .desk-recent > * {
+    flex: none;
+  }
+  .desk-clock {
+    padding: 12px 5px;
+  }
+}

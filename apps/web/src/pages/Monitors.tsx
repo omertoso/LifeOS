@@ -1,14 +1,19 @@
+import { QueryError } from "../components/ui/query-error";
+import { useFeedback, WorkspaceDialog, Sheet, ConfirmAction, ActionMenu, Popover, Tooltip } from "@/components/ui/overlays";
+import { TextInput, Textarea, NumberInput } from "@/components/ui/fields";
+import { Combobox } from "@/components/ui/combobox";
+import { useWorkspaceForm, useFieldValue, WorkspaceForm, FormField } from "@/components/ui/form";
+import { Segmented } from "@/components/ui/index";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Drawer, Dropdown, Form, Input, InputNumber, Modal, Popconfirm, Popover, Segmented, Select, Tooltip } from "antd";
-import { ArrowDownOutlined, ArrowUpOutlined, CloudDownloadOutlined, DeleteOutlined, EditOutlined, MinusOutlined, MoreOutlined, PlusOutlined } from "@ant-design/icons";
+import { LucideArrowDown, LucideArrowUp, LucideCloudDownload, LucideTrash2, LucidePencil, LucideMinus, LucideEllipsis, LucidePlus } from "lucide-react";
 import dayjs from "dayjs";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { formatValueOf } from "../lib/monitor-format";
 import type { BuiltinSource, MonitorHistory, MonitorItem, MonitorSignal } from "../lib/types";
 import { LineChart, Sparkline } from "../components/LineChart";
-import { Button, Chip, EmptyState, Fields, Field, Loading, Panel, Row } from "../components/ui";
+import { Button, Chip, EmptyState, Fields, Field, Loading, Row } from "../components/ui";
 import { useStagger } from "../components/motion/Reveal";
 import { PageHead } from "../components/layout/PageHead";
 
@@ -43,20 +48,20 @@ const SIGNAL_TONE: Record<MonitorSignal, { tone: "orange" | "yellow" | "default"
 };
 
 function TrendArrow({ trend }: { trend: "up" | "down" | "flat" | "unknown" }) {
-  if (trend === "up") return <span style={{ color: "var(--orange)" }}><ArrowUpOutlined /> 连涨</span>;
-  if (trend === "down") return <span style={{ color: "var(--green)" }}><ArrowDownOutlined /> 连跌</span>;
-  if (trend === "flat") return <span style={{ color: "var(--text-3)" }}><MinusOutlined /> 平稳</span>;
+  if (trend === "up") return <span style={{ color: "var(--orange)" }}><LucideArrowUp /> 连涨</span>;
+  if (trend === "down") return <span style={{ color: "var(--green)" }}><LucideArrowDown /> 连跌</span>;
+  if (trend === "flat") return <span style={{ color: "var(--text-3)" }}><LucideMinus /> 平稳</span>;
   return null;
 }
 
 export function MonitorsPage() {
-  const { message } = App.useApp();
+  const { message, modal } = useFeedback();
   const qc = useQueryClient();
   const [editing, setEditing] = useState<MonitorItem | null>(null);
   const [creating, setCreating] = useState(false);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [detailDays, setDetailDays] = useState(90);
-  const [form] = Form.useForm<MonitorFormValues>();
+  const form = useWorkspaceForm<MonitorFormValues>();
   const [quickRecord, setQuickRecord] = useState<Record<number, number | undefined>>({});
   const grid = useStagger<HTMLDivElement>();
 
@@ -99,6 +104,7 @@ export function MonitorsPage() {
   });
   const removeItem = useMutation({
     mutationFn: (id: number) => api.del(`/monitors/${id}`),
+    onError: (e: Error) => void message.error(e.message),
     onSuccess: () => {
       invalidate();
       void message.success("已删除（含历史数据）");
@@ -106,8 +112,9 @@ export function MonitorsPage() {
   });
   const addSample = useMutation({
     mutationFn: ({ id, value }: { id: number; value: number }) => api.post(`/monitors/${id}/samples`, { value }),
-    onSuccess: () => {
+    onSuccess: (_, {id}) => {
       invalidate();
+      setQuickRecord(s => ({...s, [id]: undefined}));
       void message.success("已记录");
     },
     onError: (e: Error) => void message.error(e.message),
@@ -128,8 +135,8 @@ export function MonitorsPage() {
     },
   });
 
-  const source = Form.useWatch("source", form) ?? "manual";
-  const builtinKey = Form.useWatch("fetchPath", form);
+  const source = useFieldValue("source", form) ?? "manual";
+  const builtinKey = useFieldValue("fetchPath", form);
 
   const openEditor = (item: MonitorItem | null) => {
     if (item) {
@@ -166,7 +173,8 @@ export function MonitorsPage() {
   };
 
   const submitForm = async () => {
-    const values = await form.validateFields();
+    const values = await form.validateFields().catch(() => null);
+    if (!values) return;
     const body: MonitorFormValues = {
       ...values,
       targetValue: values.targetValue ?? null,
@@ -186,13 +194,11 @@ export function MonitorsPage() {
   return (
     <div>
       <PageHead
-        eyebrow="MONITORS"
         title="监控提醒"
-        desc="盯住价格与指标，到点就提醒你出手"
         actions={<Button variant="primary" onClick={() => openEditor(null)}>新建监控</Button>}
       />
 
-      {items.isLoading ? (
+      {items.isError && !items.data ? <QueryError retry={() => items.refetch()} /> : items.isLoading ? (
         <Loading label="LOADING MONITORS" />
       ) : (items.data ?? []).length === 0 ? (
         <div className="panel" style={{ marginTop: 14 }}>
@@ -211,23 +217,22 @@ export function MonitorsPage() {
                 <div className="card-head">
                   <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
                     <Popover
-                      trigger="click"
-                      destroyOnHidden
                       onOpenChange={(open) => {
                         if (!open) return;
                         window.setTimeout(() => {
-                          const input = document.querySelector<HTMLInputElement>(".ant-popover input");
+                          const input = document.querySelector<HTMLInputElement>(".work-popover input");
                           input?.focus();
                           input?.select();
                         }, 0);
                       }}
                       content={
-                        <Input
+                        <TextInput
                           autoFocus
                           maxLength={8}
                           defaultValue={m.emoji}
                           placeholder="自己填一个图标"
                           onPressEnter={(e) => {
+                            if (e.nativeEvent.isComposing || e.keyCode === 229 || e.repeat) return;
                             updateItem.mutate({ id: m.id, body: { emoji: e.currentTarget.value.trim() } });
                           }}
                         />
@@ -259,27 +264,32 @@ export function MonitorsPage() {
                       </div>
                     </div>
                   </div>
-                  <Dropdown
-                    trigger={["click"]}
+                  <ActionMenu
                     menu={{
                       items: [
-                        { key: "edit", icon: <EditOutlined />, label: "编辑" },
-                        ...(m.source === "url" || m.source === "builtin" ? [{ key: "fetch", icon: <CloudDownloadOutlined />, label: "立即采集" }] : []),
+                        { key: "edit", icon: <LucidePencil />, label: "编辑" },
+                        ...(m.source === "url" || m.source === "builtin" ? [{ key: "fetch", icon: <LucideCloudDownload />, label: "立即采集" }] : []),
                         m.status === "active" ? { key: "pause", label: "暂停" } : { key: "resume", label: "恢复" },
                         { type: "divider" as const },
-                        { key: "delete", icon: <DeleteOutlined />, label: "删除", danger: true },
+                        { key: "delete", icon: <LucideTrash2 />, label: "删除", danger: true },
                       ],
                       onClick: ({ key }) => {
                         if (key === "edit") openEditor(m);
                         if (key === "fetch") fetchNow.mutate(m.id);
                         if (key === "pause") updateItem.mutate({ id: m.id, body: { status: "paused" } });
                         if (key === "resume") updateItem.mutate({ id: m.id, body: { status: "active" } });
-                        if (key === "delete") removeItem.mutate(m.id);
+                        if (key === "delete") modal.confirm({
+                          title: "删除「" + m.name + "」？",
+                          content: "所有历史数据点将一并删除，无法撤销。",
+                          okText: "删除", cancelText: "取消", autoFocusButton: "cancel",
+                          okButtonProps: { danger: true },
+                          onOk: () => removeItem.mutateAsync(m.id),
+                        });
                       },
                     }}
                   >
-                    <Button variant="icon" ariaLabel="更多操作" icon={<MoreOutlined />} />
-                  </Dropdown>
+                    <Button variant="icon" ariaLabel="更多操作" icon={<LucideEllipsis />} />
+                  </ActionMenu>
                 </div>
 
                 <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12, marginTop: 14 }}>
@@ -317,10 +327,16 @@ export function MonitorsPage() {
                   <div style={{ display: "flex", gap: 6, marginLeft: "auto" }}>
                     {m.source !== "builtin" && (
                     <Popover
-                      trigger="click"
                       content={
                         <div style={{ display: "flex", gap: 6 }}>
-                          <InputNumber
+                          <NumberInput
+                            aria-label={m.name + " 新价格"}
+                            autoFocus
+                            onPressEnter={e => {
+                              if (e.nativeEvent.isComposing || e.keyCode === 229 || e.repeat || addSample.isPending) return;
+                              const value = quickRecord[m.id];
+                              if (value) addSample.mutate({id:m.id, value});
+                            }}
                             placeholder={`新价格${m.unit ? `（${m.unit}）` : ""}`}
                             value={quickRecord[m.id]}
                             onChange={(v) => setQuickRecord((s) => ({ ...s, [m.id]: v ?? undefined }))}
@@ -339,7 +355,7 @@ export function MonitorsPage() {
                         </div>
                       }
                     >
-                      <Button variant="ghost" icon={<PlusOutlined style={{ fontSize: 11 }} />}>记录价格</Button>
+                      <Button variant="ghost" icon={<LucidePlus style={{ fontSize: 11 }} />}>记录价格</Button>
                     </Popover>
                     )}
                     <Button variant="ghost" onClick={() => setDetailId(m.id)}>详情</Button>
@@ -351,12 +367,11 @@ export function MonitorsPage() {
         </div>
       )}
 
-      <Drawer
+      <Sheet
         title={detail?.data ? undefined : "监控详情"}
         open={detailId != null}
         onClose={() => setDetailId(null)}
         width={720}
-        destroyOnHidden
       >
         {detail.data ? (
           <MonitorDetail
@@ -370,9 +385,9 @@ export function MonitorsPage() {
         ) : (
           <Loading label="LOADING" />
         )}
-      </Drawer>
+      </Sheet>
 
-      <Modal
+      <WorkspaceDialog
         title={editing ? "编辑监控" : "新建监控"}
         open={creating || Boolean(editing)}
         onCancel={() => {
@@ -382,37 +397,35 @@ export function MonitorsPage() {
         onOk={() => void submitForm()}
         okText={editing ? "保存" : "创建"}
         cancelText="取消"
-        destroyOnHidden
         confirmLoading={createItem.isPending || updateItem.isPending}
       >
-        <Form form={form} layout="vertical">
+        <WorkspaceForm form={form}>
           <div className="grid grid-cols-[1fr_120px] gap-x-3">
-            <Form.Item name="name" label="监控什么" rules={[{ required: true, message: "名称不能为空" }]}>
-              <Input placeholder="比如：机械硬盘价格（4TB）" maxLength={60} />
-            </Form.Item>
-            <Form.Item name="emoji" label="图标">
-              <Input maxLength={8} placeholder="自己填" />
-            </Form.Item>
+            <FormField name="name" label="监控什么" rules={[{ required: true, message: "名称不能为空" }]}>
+              <TextInput placeholder="比如：机械硬盘价格（4TB）" maxLength={60} />
+            </FormField>
+            <FormField name="emoji" label="图标">
+              <TextInput maxLength={8} placeholder="自己填" />
+            </FormField>
           </div>
           <div className="grid grid-cols-3 gap-x-3">
-            <Form.Item name="rule" label="买入规则" initialValue="below">
-              <Select
+            <FormField name="rule" label="买入规则" initialValue="below">
+              <Combobox
                 options={[
                   { value: "below", label: "低于目标价买入" },
                   { value: "above", label: "高于目标价买入" },
                 ]}
               />
-            </Form.Item>
-            <Form.Item name="targetValue" label="目标价">
-              <InputNumber min={0.0001} style={{ width: "100%" }} placeholder="可选" />
-            </Form.Item>
-            <Form.Item name="unit" label="单位">
-              <Input placeholder="元 / 元/克" maxLength={16} />
-            </Form.Item>
+            </FormField>
+            <FormField name="targetValue" label="目标价">
+              <NumberInput min={0.0001} style={{ width: "100%" }} placeholder="可选" />
+            </FormField>
+            <FormField name="unit" label="单位">
+              <TextInput placeholder="元 / 元/克" maxLength={16} />
+            </FormField>
           </div>
-          <Form.Item name="source" label="数据来源" initialValue="manual">
+          <FormField name="source" label="数据来源" initialValue="manual">
             <Segmented
-              block
               options={[
                 { label: "手动记录", value: "manual" },
                 { label: "内置信息源", value: "builtin" },
@@ -425,9 +438,9 @@ export function MonitorsPage() {
                 if (!known) form.setFieldsValue({ fetchPath: undefined, intervalMin: 1440 });
               }}
             />
-          </Form.Item>
+          </FormField>
           {source === "builtin" && (
-            <Form.Item
+            <FormField
               name="fetchPath"
               label="信息源"
               rules={[{ required: true, message: "选择一个内置信息源" }]}
@@ -437,7 +450,7 @@ export function MonitorsPage() {
                   : builtins.data?.find((s) => s.key === builtinKey)?.credit
               }
             >
-              <Select
+              <Combobox
                 placeholder="汇率、黄金或 4TB 硬盘指数"
                 options={(builtins.data ?? []).map((s) => ({
                   value: s.key,
@@ -455,31 +468,31 @@ export function MonitorsPage() {
                   });
                 }}
               />
-            </Form.Item>
+            </FormField>
           )}
           {source === "url" && (
             <>
-              <Form.Item name="fetchUrl" label="抓取地址" rules={[{ required: true, message: "填一个返回 JSON 的 http(s) 地址" }]}>
-                <Input placeholder="https://api.example.com/latest" />
-              </Form.Item>
+              <FormField name="fetchUrl" label="抓取地址" rules={[{ required: true, message: "填一个返回 JSON 的 http(s) 地址" }]}>
+                <TextInput placeholder="https://api.example.com/latest" />
+              </FormField>
               <div className="grid grid-cols-2 gap-x-3">
-                <Form.Item name="fetchPath" label="取值路径" initialValue="rates.CNY">
-                  <Input placeholder="比如 data.price" />
-                </Form.Item>
-                <Form.Item name="intervalMin" label="采集间隔" initialValue={60}>
-                  <Select options={INTERVAL_OPTIONS} />
-                </Form.Item>
+                <FormField name="fetchPath" label="取值路径" initialValue="rates.CNY">
+                  <TextInput placeholder="比如 data.price" />
+                </FormField>
+                <FormField name="intervalMin" label="采集间隔" initialValue={60}>
+                  <Combobox options={INTERVAL_OPTIONS} />
+                </FormField>
               </div>
-              <Form.Item name="fetchHeaders" label="请求头（可选）">
-                <Input.TextArea rows={2} placeholder={"Authorization: Bearer xxx\nAccept: application/json"} />
-              </Form.Item>
+              <FormField name="fetchHeaders" label="请求头（可选）">
+                <Textarea rows={2} placeholder={"Authorization: Bearer xxx\nAccept: application/json"} />
+              </FormField>
             </>
           )}
-          <Form.Item name="note" label="备注">
-            <Input.TextArea rows={2} placeholder="出手条件、比价渠道…（可选）" maxLength={500} />
-          </Form.Item>
-        </Form>
-      </Modal>
+          <FormField name="note" label="备注">
+            <Textarea rows={2} placeholder="出手条件、比价渠道…（可选）" maxLength={500} />
+          </FormField>
+        </WorkspaceForm>
+      </WorkspaceDialog>
     </div>
   );
 }
@@ -546,7 +559,7 @@ function MonitorDetail({
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 16 }}>
-        <InputNumber placeholder="补录一个数据点" value={newValue} onChange={(v) => setNewValue(v ?? undefined)} style={{ width: 180 }} />
+        <NumberInput placeholder="补录一个数据点" value={newValue} onChange={(v) => setNewValue(v ?? undefined)} style={{ width: 180 }} />
         <Button
           variant="primary"
           disabled={!newValue}
@@ -584,9 +597,9 @@ function MonitorDetail({
               right={
                 <span className="row-fields">
                   <span className="mono" style={{ color: "var(--text-3)" }}>{dayjs(s.takenAt).format("MM-DD HH:mm")}</span>
-                  <Popconfirm title="删除该数据点？" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => onDeleteSample(s.id)}>
-                    <Button variant="icon" ariaLabel="删除数据点" className="is-danger" icon={<DeleteOutlined />} />
-                  </Popconfirm>
+                  <ConfirmAction title="删除该数据点？" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => onDeleteSample(s.id)}>
+                    <Button variant="icon" ariaLabel="删除数据点" className="is-danger" icon={<LucideTrash2 />} />
+                  </ConfirmAction>
                 </span>
               }
             />

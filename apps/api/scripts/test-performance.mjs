@@ -20,7 +20,7 @@ const ENDPOINTS = [
   ["/habits", "习惯"],
   ["/ledger?month=2026-12", "记账流水"],
   ["/ledger/summary?month=2026-12", "记账汇总"],
-  ["/notes", "知识库"],
+  ["/notes", "笔记"],
   ["/contacts", "联系人"],
   ["/goals", "目标"],
   ["/projects", "项目"],

@@ -6,10 +6,13 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import type { NextFunction, Request, Response } from "express";
 import { AppModule } from "./app.module";
 import { compression } from "./common/compression";
+import { accessPolicy } from "./common/access";
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { cors: true });
+  const { host, authorize } = accessPolicy(process.env);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   app.setGlobalPrefix("api");
+  app.use(authorize);
   // 备份里包含文章正文，允许导回超过默认 100 KB 的 JSON 文件。
   app.useBodyParser("json", { limit: "32mb" });
   // 响应压缩：brotli 优先，文本类响应才压，失败回退原始响应
@@ -18,7 +21,6 @@ async function bootstrap() {
   serveWeb(app);
 
   const port = Number(process.env.PORT ?? 8100);
-  const host = process.env.HOST ?? "0.0.0.0";
   await app.listen(port, host);
   // eslint-disable-next-line no-console
   console.log(`[lifeos-api] http://localhost:${port}/api`);

@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, 
 import { z } from "zod";
 import { PrismaService } from "../../prisma/prisma.service";
 import { ZodPipe } from "../../common/zod.pipe";
+import { assertDependencies, legacyDependency, taskEdges } from "../tasks/dependencies";
 
 const ENTITY_TYPES = ["project", "task", "goal", "note", "contact"] as const;
 type EntityType = (typeof ENTITY_TYPES)[number];
@@ -53,10 +54,19 @@ export class LinksController {
     }
     const type = typeRaw as EntityType;
     const id = Number(idRaw);
-    const rows = await this.db.entityLink.findMany({
-      where: { OR: [{ sourceType: type, sourceId: id }, { targetType: type, targetId: id }] },
+    const stored = await this.db.entityLink.findMany({
+      where: { relation:{in:["related","blocks"]}, OR: [{ sourceType: type, sourceId: id }, { targetType: type, targetId: id }] },
       orderBy: { createdAt: "desc" },
     });
+    const rows = [...stored];
+    if (type === "task") {
+      const keys = new Set(stored.filter(row => row.relation === "blocks").map(row => `${row.sourceId}/${row.targetId}`));
+      for (const edge of await taskEdges(this.db, [id])) {
+        if (keys.has(`${edge.beforeId}/${edge.afterId}`)) continue;
+        const other = edge.beforeId === id ? edge.afterId : edge.beforeId;
+        rows.push({ ...legacyDependency, id: -other, sourceId: edge.beforeId, targetId: edge.afterId, createdAt: new Date(0) });
+      }
+    }
     const hydrated = await Promise.all(rows.map(async (row) => {
       const outgoing = row.sourceType === type && row.sourceId === id;
       const otherType = (outgoing ? row.targetType : row.sourceType) as EntityType;
@@ -73,6 +83,7 @@ export class LinksController {
         route: other.route,
         relation: row.relation,
         direction: outgoing ? "outgoing" : "incoming",
+        ...(row.relation === "blocks" && { beforeId: row.sourceId, afterId: row.targetId }),
       };
     }));
     return hydrated.filter((row): row is NonNullable<typeof row> => row != null);
@@ -106,26 +117,37 @@ export class LinksController {
       [sourceId, targetId] = [targetId, sourceId];
     }
     if (dto.relation === "blocks") {
-      const chain = await this.db.entityLink.findMany({ where: { relation: "blocks", sourceType: "task" }, select: { sourceId: true, targetId: true } });
-      const edges = new Map<number, number[]>();
-      for (const edge of chain) edges.set(edge.sourceId, [...(edges.get(edge.sourceId) ?? []), edge.targetId]);
-      const stack = [targetId];
-      const seen = new Set<number>();
-      while (stack.length) {
-        const current = stack.pop()!;
-        if (current === sourceId) throw new BadRequestException("任务阻塞关系不能形成循环");
-        if (seen.has(current)) continue;
-        seen.add(current);
-        stack.push(...(edges.get(current) ?? []));
-      }
+      return this.db.$transaction(async tx => {
+        const existing = await tx.entityLink.findUnique({
+          where: {sourceType_sourceId_targetType_targetId_relation: { ...legacyDependency, sourceId, targetId }},
+        });
+        if (existing) return existing;
+        assertDependencies(await taskEdges(tx), [{ beforeId: sourceId, afterId: targetId }]);
+        return tx.entityLink.create({ data: { ...legacyDependency, sourceId, targetId } });
+      });
     }
     const existing = await this.db.entityLink.findFirst({ where: { sourceType, sourceId, targetType, targetId, relation: dto.relation } });
     if (existing) return existing;
     return this.db.entityLink.create({ data: { sourceType, sourceId, targetType, targetId, relation: dto.relation } });
   }
 
+  @Delete("dependencies/:beforeId/:afterId")
+  removeDependency(@Param("beforeId", ParseIntPipe) beforeId: number, @Param("afterId", ParseIntPipe) afterId: number) {
+    return this.db.$transaction(async tx => {
+      await tx.taskDependency.deleteMany({ where: { beforeId, afterId } });
+      await tx.entityLink.deleteMany({ where: { ...legacyDependency, sourceId: beforeId, targetId: afterId } });
+      return { ok: true };
+    });
+  }
+
   @Delete(":id")
   remove(@Param("id", ParseIntPipe) id: number) {
-    return this.db.entityLink.delete({ where: { id } }).then(() => ({ ok: true }));
+    return this.db.$transaction(async tx => {
+      const link = await tx.entityLink.delete({ where: { id,relation:{in:["related","blocks"]} } });
+      if (link.relation === "blocks") {
+        await tx.taskDependency.deleteMany({ where: { beforeId: link.sourceId, afterId: link.targetId } });
+      }
+      return { ok: true };
+    });
   }
 }

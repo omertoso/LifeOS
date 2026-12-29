@@ -5,6 +5,7 @@ import { ZodPipe } from "../../common/zod.pipe";
 import { PrismaService } from "../../prisma/prisma.service";
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDay, "日期不存在");
+const CatchUp = z.enum(["all", "latest", "skip"]);
 const CreateRule = z.object({
   title: z.string().trim().min(1, "任务标题不能为空").max(200),
   notes: z.string().trim().max(2000).nullish(),
@@ -15,6 +16,7 @@ const CreateRule = z.object({
   cadence: z.enum(["daily", "weekly", "monthly"]).default("weekly"),
   interval: z.number().int().min(1).max(365).default(1),
   nextDay: Day,
+  catchUp: CatchUp.default("all"),
 });
 const UpdateRule = z.object({
   title: z.string().trim().min(1).max(200).optional(),
@@ -26,6 +28,7 @@ const UpdateRule = z.object({
   cadence: z.enum(["daily", "weekly", "monthly"]).optional(),
   interval: z.number().int().min(1).max(365).optional(),
   nextDay: Day.optional(),
+  catchUp: CatchUp.optional(),
   active: z.boolean().optional(),
 });
 

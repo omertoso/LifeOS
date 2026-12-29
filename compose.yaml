@@ -8,6 +8,9 @@ services:
       - "8080:8080"
     environment:
       PORT: "8080"
+      HOST: "0.0.0.0"
+      LIFEOS_ACCESS_USER: "${LIFEOS_ACCESS_USER:?Set LIFEOS_ACCESS_USER}"
+      LIFEOS_ACCESS_PASSWORD: "${LIFEOS_ACCESS_PASSWORD:?Set LIFEOS_ACCESS_PASSWORD}"
       NODE_ENV: production
       LIFEOS_SERVE_WEB: "1"
       DATABASE_URL: file:/data/lifeos.db
@@ -21,7 +24,7 @@ services:
         - CMD
         - node
         - -e
-        - fetch('http://127.0.0.1:8080/api/overview/today').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+        - fetch('http://127.0.0.1:8080/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
       interval: 30s
       timeout: 5s
       retries: 5

@@ -1,3 +1,6 @@
+import { useRecentPages } from "./NavigationTools";
+import { readLocal, writeLocal } from "../../lib/local";
+import { PanelLeft } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -5,7 +8,7 @@ import { SideNav, PREFETCH_ROUTES } from "./SideNav";
 import { TopBar } from "./TopBar";
 import { LoadBar } from "./LoadBar";
 import { ROUTE_TITLES } from "./nav-config";
-import { Topography } from "./Topography";
+
 import { PageSkeleton } from "../ui";
 import { api } from "../../lib/api";
 import type { BackupSetting } from "../../lib/types";
@@ -13,13 +16,14 @@ import { useBreakpoint } from "../../hooks/useBreakpoint";
 import { useTheme } from "../../hooks/useTheme";
 import { prefetchPageCode } from "../../pages/routes";
 
-// 检索面板、窄屏抽屉只在用到时才加载：它们带着 Modal / Input / Drawer 等
-// 一大批 antd 组件，放进首屏入口会让第一次打开多下载几百 KB。
+// 检索面板和窄屏抽屉按需加载。
+const Topography=lazy(()=>import("./Topography").then(m=>({default:m.Topography})))
+const Watch=lazy(()=>import("../planning/watch").then(m=>({default:m.TodayWatch})))
 const CommandPalette = lazy(() => import("../CommandPalette").then((m) => ({ default: m.CommandPalette })));
 const MobileNav = lazy(() => import("./MobileNav").then((m) => ({ default: m.MobileNav })));
 
 /** 列表型页面的骨架用行，卡片型用卡片（切换时的占位形状尽量贴近真实内容） */
-const ROW_SHAPED = new Set(["/tasks", "/notes", "/leads", "/renewals", "/contacts", "/backup"]);
+const ROW_SHAPED = new Set(["/tasks", "/notes", "/renewals", "/backup"]);
 /** 项目档案是卡片，点进去的工作区是行：按完整路径区分 */
 const ROW_SHAPED_PATH = /^\/projects\/\d+/;
 
@@ -45,8 +49,10 @@ function RouteReady({ onReady }: { onReady: (path: string) => void }) {
 export function AppShell() {
   const navigate = useNavigate();
   const location = useLocation();
+
   const content = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
+    content.current?.focus({ preventScroll: true });
     content.current?.scrollTo({ top: 0, behavior: "instant" });
   }, [location.pathname]);
   const bp = useBreakpoint();
@@ -79,7 +85,15 @@ export function AppShell() {
           : { text: "待运行", warn: false };
   const routeLoading = committedPath !== location.pathname;
 
-  const current = `/${location.pathname.split("/")[1] ?? ""}`.replace(/\/+$/, "") || "/";
+  const route = useRecentPages();
+  const [compact,setCompact] = useState(()=>readLocal("nav.compact",false));
+  const [width,setWidth] = useState(()=>readLocal("nav.width",224));
+  function resize(value:number) {
+    const next = Math.max(196, Math.min(340,value));
+    setWidth(next);
+    writeLocal("nav.width",next);
+  }
+  const current = ROUTE_TITLES[route] ? route : `/${location.pathname.split("/")[1] ?? ""}`.replace(/\/+$/, "") || "/";
   const title = ROUTE_TITLES[current] ?? "LifeOS";
 
   // 窄屏切回宽屏时自动收起抽屉
@@ -94,6 +108,22 @@ export function AppShell() {
   // ⌘K / Ctrl+K 唤起命令面板
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.repeat || e.defaultPrevented) return;
+      if (!e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey &&
+        e.target instanceof HTMLElement && !e.target.closest("input,textarea,select,[contenteditable=true],[role=textbox]") &&
+        !document.querySelector('[role="dialog"],[role="menu"],[role="listbox"]')) {
+        if (e.key === "t" || e.key === "g") {
+          e.preventDefault();
+          navigate(e.key === "t" ? "/" : "/calendar");
+          return;
+        }
+      }
+      if ((e.metaKey || e.ctrlKey) && e.code === "Backslash") {
+        e.preventDefault();
+        if (window.innerWidth >= 1024) setCompact(previous => !previous);
+        else setNavOpen(previous => !previous);
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPaletteMounted(true);
@@ -104,6 +134,8 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  useEffect(()=>writeLocal("nav.compact",compact),[compact]);
+
   const go = (key: string) => {
     prefetch(key);
     setNavOpen(false);
@@ -111,6 +143,7 @@ export function AppShell() {
   };
 
   const openSearch = () => {
+    setNavOpen(false);
     setPaletteMounted(true);
     setPaletteOpen(true);
   };
@@ -135,14 +168,31 @@ export function AppShell() {
     <>
       {/* 底层技术纹理：≤3 套，低对比，不拦截交互 */}
       <div className="fx-grid" />
-      <Topography className="fx-topo" />
+      <Suspense fallback={null}><Topography className="fx-topo" /></Suspense>
 
       <LoadBar active={routeLoading} title={title} />
 
+      <a className="skip-main" href="#content" onClick={e => {
+        e.preventDefault();
+        content.current?.focus();
+      }}>跳到主内容</a>
       <div className="shell">
         {bp.up("md") ? (
-          <aside className="side">
-            <SideNav current={current} onNavigate={go} onSearch={openSearch} onPrefetch={prefetch} />
+          <aside className={compact ? "side rail" : "side"} style={{width:compact?56:width}}>
+            <button className="rail-toggle" title="切换侧栏" aria-label={compact?"展开侧栏":"折叠侧栏"}
+              onClick={()=>setCompact(!compact)}><PanelLeft size={16}/></button>
+            {!compact && <div className="rail-size" role="separator" aria-label="侧栏宽度" aria-orientation="vertical"
+              aria-valuenow={width} aria-valuemin={196} aria-valuemax={340} tabIndex={0}
+              onKeyDown={e=>{
+                if(e.key==="ArrowLeft" || e.key==="ArrowRight"){
+                  e.preventDefault();
+                  resize(width+(e.key==="ArrowRight"?8:-8));
+                }
+              }}
+              onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)}
+              onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)) resize(e.clientX)}}
+              onDoubleClick={()=>resize(224)}/>}
+            <SideNav compact={compact} current={current} onNavigate={go} onSearch={openSearch} onPrefetch={prefetch} />
           </aside>
         ) : (
           <Suspense fallback={null}>
@@ -158,9 +208,10 @@ export function AppShell() {
         )}
 
         <div className="main">
-          <TopBar title={title} onMenu={() => setNavOpen(true)} theme={mode} onToggleTheme={toggle} />
+          <TopBar title={title} onSearch={openSearch} onMenu={() => setNavOpen(true)} theme={mode} onToggleTheme={toggle} />
 
-          <main ref={content} className="content" id="content">
+          <div id="tab-strip" />
+          <main tabIndex={-1} ref={content} className="content" id="content">
             {/* key 随路由变化：切换页面时重播入场动效 */}
             <div key={location.pathname} className="view-enter">
               {/* 懒加载页面加载期间显示同构骨架，避免空白 */}
@@ -169,6 +220,7 @@ export function AppShell() {
                   <PageSkeleton shape={ROW_SHAPED.has(current) || ROW_SHAPED_PATH.test(location.pathname) ? "rows" : "cards"} />
                 }
               >
+                {location.pathname!=="/"&&location.pathname!=="/automation"&&Object.values(readLocal<Record<string,unknown>>("watch.v1",{})).some(v=>v===true)&&<Suspense fallback={null}><Watch/></Suspense>}
                 <Outlet />
                 <RouteReady onReady={onRouteReady} />
               </Suspense>
@@ -176,14 +228,13 @@ export function AppShell() {
           </main>
 
           <footer className="statusbar">
-            <span>LOCAL-FIRST</span>
-            <span>
-              BACKUP{" "}
+            <button type="button" onClick={() => go("/backup")}>
+              备份{" "}
               <b className={backupStatus.warn ? "is-warn" : undefined} title={bs?.dir ? `目录 ${bs.dir}` : "还没配置备份目录"}>
                 {backupStatus.text}
               </b>
-            </span>
-            <span className="sp">⌘K 搜索与命令 · 单用户免登录</span>
+            </button>
+            <button type="button" className="sp" onClick={openSearch}>搜索与命令 <kbd>{navigator.platform.includes("Mac") ? "⌘K" : "Ctrl K"}</kbd></button>
           </footer>
         </div>
       </div>

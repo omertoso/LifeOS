@@ -1,3 +1,4 @@
+import {recycle} from "../backup/recycle";
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query } from "@nestjs/common";
 import { z } from "zod";
 import { isRealDay } from "@lifeos/shared";
@@ -109,8 +110,7 @@ export class HabitsController {
 
   @Delete(":id")
   async remove(@Param("id", ParseIntPipe) id: number) {
-    await this.db.habit.delete({ where: { id } }); // 打卡记录级联删除
-    return { ok: true };
+    return recycle(this.db,"habit",id);
   }
 }
 

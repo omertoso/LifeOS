@@ -1,0 +1,552 @@
+.side-nav .nav-group {
+  min-height: 40px;
+  font-size: 14px;
+  color: var(--text-2);
+  padding-inline: 10px;
+  border-radius: 5px;
+  margin-top: 2px;
+}
+.nav-group .nav-mod-label {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.nav-group[aria-expanded="true"] {
+  background: var(--yellow-bg);
+  color: var(--yellow-ink);
+}
+.nav-group svg:first-child {
+  width: 17px;
+  height: 17px;
+}
+
+.side .rail-size {
+  z-index: 5;
+}
+.nav-scroll {
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scroll-padding-block: 6px;
+}
+.nav-section {
+  min-width: 0;
+}
+.nav-section .nav-group:hover {
+  background: var(--surface-hover);
+}
+.nav-section .nav-group[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+.nav-section .nav-group.has-active svg:first-child,
+.nav-section .nav-group[aria-expanded="true"] svg:first-child {
+  color: var(--yellow-ink);
+}
+.nav-section .nav-group .nav-mod-arrow {
+  height: 14px;
+  width: 14px;
+}
+.nav-children {
+  padding: 3px 0 5px 8px;
+  margin-left: 16px;
+  border-left: 1px solid var(--line);
+}
+.nav-children .nav-pair {
+  gap: 0;
+  min-height: 34px;
+  border-radius: 5px;
+}
+.nav-children .nav-pair:has(.nav-item:hover) {
+  background: var(--surface-hover);
+}
+.nav-children .nav-pair:has(.nav-item.on) {
+  background: var(--yellow-bg);
+  box-shadow: inset 2px 0 var(--yellow);
+}
+.nav-children .nav-item:is(.on, :hover) {
+  background: transparent;
+  clip-path: none;
+}
+.nav-children .nav-item.on {
+  color: var(--yellow-ink);
+}
+.nav-children .nav-item.on::after {
+  display: none;
+}
+.nav-children .nav-item {
+  gap: 7px;
+  font-size: 13px;
+  padding: 6px 3px 6px 10px;
+}
+.nav-children .nav-item span {
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.nav-children .nav-item svg {
+  width: 14px;
+  height: 14px;
+}
+.nav-children .project-tree {
+  margin: 5px 0 0;
+  padding-top: 4px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.nav-children .nav-pin {
+  border-radius: 4px;
+}
+.nav-children .nav-pin:hover {
+  background: var(--surface-hover);
+}
+.nav-history:not(:empty) {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.nav-flyout {
+  z-index: 60;
+  width: 250px;
+  max-height: min(72vh, var(--radix-popover-content-available-height));
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-2);
+  padding: 10px;
+  box-shadow: 0 12px 40px #0003;
+  color: var(--text);
+}
+.nav-flyout strong {
+  display: block;
+  padding: 5px 9px 10px;
+  font-size: 14px;
+}
+.nav-flyout .nav-children {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.rail .nav-group.has-active,
+.rail .nav-group[aria-expanded="true"] {
+  background: var(--yellow-bg);
+}
+.rail .nav-section .nav-group {
+  justify-content: center;
+  padding-inline: 0;
+  border: 0;
+}
+.side-drawer .nav-children .nav-item,
+.side-drawer .nav-section .nav-group {
+  min-height: 44px;
+}
+.side-drawer .nav-children .nav-pin {
+  min-width: 40px;
+}
+@media (max-height: 650px) {
+  .side-nav {
+    display: block;
+    overflow-y: auto;
+  }
+  .nav-scroll {
+    overflow: visible;
+  }
+}
+.flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding-block: 18px;
+  overflow-wrap: anywhere;
+}
+.flow-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.flow-band {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 20px;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--yellow);
+  border-radius: 5px;
+}
+.flow-band > div {
+  flex: 1 1 130px;
+}
+.flow-band b {
+  display: block;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.flow small,
+.flow time {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.flow-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px;
+}
+.flow-list > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.flow-list > div + div {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.flow-list > div > :is(a, section):first-of-type:not(.btn) {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.flow-list a small {
+  display: block;
+  margin-top: 4px;
+}
+.flow a:not(.btn):is(:hover, :focus-visible) {
+  color: var(--yellow-ink);
+}
+.flow :is(input, select, textarea) {
+  max-width: 100%;
+  min-width: 0;
+}
+.flow :is(input[type="date"], select, input[type="number"]) {
+  border: 1px solid var(--line-2);
+  background: var(--surface);
+  border-radius: 5px;
+  padding: 8px;
+}
+.flow form {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.flow form label {
+  display: grid;
+  gap: 6px;
+}
+.flow .desk-tools {
+  flex-wrap: wrap;
+}
+.flow p {
+  white-space: pre-wrap;
+}
+.flow .flow-rows {
+  display: grid;
+  gap: 12px;
+  max-height: 58vh;
+  overflow: auto;
+}
+.flow .flow-rows a {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.flow summary {
+  cursor: pointer;
+}
+@media (max-width: 800px) {
+  .flow-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .flow-list {
+    padding: 12px;
+  }
+  .flow-band {
+    padding: 14px;
+    gap: 12px;
+  }
+  .flow-band > div {
+    flex-basis: 110px;
+  }
+  .flow-band b {
+    font-size: 16px;
+  }
+  .flow :is(select, button, input[type="date"]) {
+    min-height: 40px;
+  }
+}
+
+.week-band strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.flow .plan-fold > summary small {
+  display: block;
+  margin-top: 4px;
+}
+.flow .flow-band p {
+  color: var(--text-2);
+}
+.flow .panel-body-pad > summary {
+  font-weight: 600;
+}
+.flow .panel-body-pad[open] > summary {
+  color: var(--yellow-ink);
+}
+.flow .flow-list .btn {
+  max-width: 100%;
+}
+.flow .flow-list section {
+  min-width: 0;
+}
+.flow .flow-list > div > time {
+  white-space: nowrap;
+}
+.flow textarea {
+  width: 100%;
+}
+.studio,
+.studio-tree {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.studio-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 32%) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.studio-grid > * {
+  min-width: 0;
+}
+.studio label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-2);
+  min-width: 0;
+}
+.studio label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+}
+.studio :is(input:not([type="checkbox"]), textarea, select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--text);
+  border-radius: 5px;
+  min-height: 38px;
+}
+.studio textarea {
+  min-height: 96px;
+}
+.studio-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.studio-row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.studio-row p,
+.studio-row small {
+  color: var(--text-3);
+  font-size: 13px;
+}
+.studio-row progress {
+  accent-color: var(--yellow);
+  height: 5px;
+  max-width: 100%;
+}
+.studio-tree details {
+  padding: 4px 0 4px 18px;
+  border-inline-start: 1px solid var(--line);
+}
+.studio-tree summary,
+.studio summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
+.studio-tree a,
+.studio a,
+.studio-row a:hover {
+  color: var(--yellow-ink);
+}
+.studio-tree h3 {
+  font-weight: 600;
+  margin-top: 12px;
+}
+.studio.desk-tools {
+  display: flex;
+  flex-wrap: wrap;
+}
+.studio.desk-tools select {
+  width: auto;
+}
+.studio.desk-tools form {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.work-tabs,
+.work-tabs span,
+.work-tabs button {
+  display: flex;
+  align-items: center;
+}
+.work-tabs {
+  overflow-x: auto;
+  gap: 8px;
+  padding-inline: var(--gutter);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-2);
+  white-space: nowrap;
+}
+.work-tabs a {
+  padding: 8px;
+  font-size: 13px;
+}
+.work-tabs a[aria-current] {
+  box-shadow: inset 0 -2px var(--yellow);
+}
+.work-tabs button {
+  padding: 8px;
+}
+.quiet-work .shell > .side,
+.quiet-work .statusbar,
+.quiet-work #tab-strip,
+.quiet-work .topbar-meta > :not(.exit-quiet) {
+  display: none;
+}
+.exit-quiet {
+  color: var(--yellow-ink);
+}
+@media (max-width: 1100px) {
+  .studio-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .studio :is(button, input, select),
+  .work-tabs button {
+    min-height: 44px;
+  }
+  .topbar-meta {
+    gap: 4px;
+  }
+  .topbar-crumb {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .studio.desk-tools form {
+    flex-wrap: wrap;
+  }
+}
+.studio-body {
+  padding: 14px 16px;
+  overflow-wrap: anywhere;
+}
+.studio-body:empty {
+  display: none;
+}
+.studio-body > .studio-row:first-child {
+  padding-top: 0;
+}
+.studio-body .studio-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.studio-body .desk-tools + section,
+.studio-body > .studio-row + a {
+  margin-top: 12px;
+}
+.studio-body > .studio-row + a {
+  display: inline-block;
+  font-size: 13px;
+  color: var(--yellow-ink);
+}
+.studio-body .studio-form {
+  margin-top: 8px;
+}
+.studio-body > .studio-form {
+  margin-top: 0;
+}
+.studio-body progress {
+  display: block;
+  margin-top: 9px;
+}
+.studio-body summary:focus-visible {
+  outline: 2px solid var(--yellow);
+}
+@media (max-width: 600px) {
+  .studio-body {
+    padding: 12px;
+  }
+  .studio-grid {
+    gap: 12px;
+  }
+  .studio-body .studio-row {
+    gap: 8px;
+  }
+}
+.relations {
+  overflow: auto;
+  max-height: 54vh;
+  margin-top: 12px;
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  cursor: grab;
+  overscroll-behavior: contain;
+}
+.relations:active {
+  cursor: grabbing;
+}
+.relations a {
+  position: absolute;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  width: 196px;
+  height: 64px;
+  border-radius: 5px;
+  padding: 10px 12px;
+  display: grid;
+  align-content: center;
+}
+.relations a:hover,
+.relations a:focus-visible {
+  border-color: var(--yellow);
+}
+.relations b,
+.relations small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.relations small {
+  color: var(--text-3);
+}
+
+.relations > div,
+.relations > div > div {
+  transition: none;
+}
+.relations a[data-depth="0"] {
+  border-inline-start: 3px solid var(--yellow);
+}
+.relations a:focus-visible {
+  outline: 2px solid var(--yellow);
+  outline-offset: 2px;
+}

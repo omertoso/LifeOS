@@ -1,7 +1,7 @@
 /**
  * 主题运行时测试（Playwright）
  *
- * 守住截图里暴露的那类 bug：主题变量切了，但组件的文字色仍继承 AntD 默认值，
+ * 守住截图里暴露的那类 bug：主题变量切了，但组件的文字色仍继承 浏览器 默认值，
  * 导致浅色文字落在深色背景上（或反之）。静态检查发现不了，必须实测计算样式。
  *
  * 断言三类不变量：
@@ -38,7 +38,7 @@ const ROUTES = [
   "/habits",
   "/ledger",
   "/diary",
-  "/contacts",
+  "/inbox",
   "/health",
   "/monitors",
   "/goals",
@@ -46,14 +46,14 @@ const ROUTES = [
   "/projects",
   "/notes",
   "/renewals",
-  "/leads",
+  "/areas",
   "/reports",
   "/backup",
 ];
 
 /** 需要检查对比度的文字选择器 */
 const TEXT_SELECTORS = [
-  ".ant-app",
+  "#root",
   ".page-title",
   ".panel-title",
   ".kpi-value",
@@ -200,11 +200,11 @@ for (const theme of ["dark", "light"]) {
       }
 
       // 残留检测：正文类文字不应停留在另一主题的色值上
-      const isBodyText = [".ant-app", ".page-title", ".panel-title", ".kpi-value", ".card-title", ".row-title", ".field-v"].includes(
+      const isBodyText = ["#root", ".page-title", ".panel-title", ".kpi-value", ".card-title", ".row-title", ".field-v"].includes(
         s.sel,
       );
       if (isBodyText && s.color !== EXPECTED_TEXT[theme]) {
-        fail(`${route} ${s.sel} 文字色 ${s.color} 与 ${theme} 主题 token ${EXPECTED_TEXT[theme]} 不符（疑似残留或继承 AntD 默认色）`);
+        fail(`${route} ${s.sel} 文字色 ${s.color} 与 ${theme} 主题 token ${EXPECTED_TEXT[theme]} 不符（疑似残留或继承 浏览器 默认色）`);
       }
     }
   }
@@ -232,7 +232,7 @@ for (const t of ["light", "dark", "light"]) {
   await page.waitForTimeout(700);
   seq.push(await page.evaluate(() => ({
     attr: document.documentElement.getAttribute("data-theme"),
-    app: getComputedStyle(document.querySelector(".ant-app")).color,
+    app: getComputedStyle(document.querySelector("#root")).color,
     title: getComputedStyle(document.querySelector(".page-title")).color,
     field: getComputedStyle(document.querySelector(".field-v")).color,
     bodyBg: getComputedStyle(document.body).backgroundColor,
@@ -248,7 +248,7 @@ const expectSeq = [
 seq.forEach((s, i) => {
   const e = expectSeq[i];
   if (s.attr !== e.attr) fail(`第 ${i + 1} 次切换后 data-theme 应为 ${e.attr}，实际 ${s.attr}`);
-  if (s.app !== e.text) fail(`第 ${i + 1} 次切换后 .ant-app 根文字色应为 ${e.text}，实际 ${s.app}`);
+  if (s.app !== e.text) fail(`第 ${i + 1} 次切换后 #root 根文字色应为 ${e.text}，实际 ${s.app}`);
   if (s.title !== e.text) fail(`第 ${i + 1} 次切换后标题色应为 ${e.text}，实际 ${s.title}`);
   if (s.field !== e.text) fail(`第 ${i + 1} 次切换后首页收支数值色应为 ${e.text}，实际 ${s.field}`);
 });

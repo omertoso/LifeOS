@@ -1,4 +1,6 @@
 // 测试会写数据、改设置：默认指向一次性实例（scripts/with-test-instance.mjs 会自动起一个）
+import assert from "node:assert/strict";
+
 const BASE = process.argv[2] ?? "http://localhost:8199/api";
 if (!process.env.LIFEOS_TEST_ALLOW_REAL && /:8100\b/.test(BASE)) {
   console.error("拒绝在 8100（日常开发实例，真实数据）上跑测试 —— 本脚本会写入数据。\n改用一次性实例：node scripts/with-test-instance.mjs <本脚本>\n确实要跑在真实库上：LIFEOS_TEST_ALLOW_REAL=1");
@@ -37,6 +39,7 @@ await measure("/backup/export", "全量导出");
 await measure("/reports?kind=monthly", "月报");
 
 const all = await api("/tasks?view=all");
+assert.equal(all.filter(task => task.title.startsWith(MARK)).length, N);
 console.log(`\n总任务数: ${all.length}`);
 
 // 清理
@@ -44,3 +47,20 @@ console.log("\n清理...");
 let cleaned = 0;
 for (const t of all.filter(t => t.title.startsWith(MARK))) { await api(`/tasks/${t.id}`, { method: "DELETE" }); cleaned++; }
 console.log(`已清理 ${cleaned} 条`);
+
+const create = body => api("/tasks", { method: "POST", body: JSON.stringify(body) });
+const project = await api("/projects", {method: "POST", body: JSON.stringify({name: MARK})});
+await assert.rejects(create({title: "无效迭代", projectId: project.id, cycleId: 2_147_483_647}), /HTTP 400/);
+const parent = await create({title: "并发拆分上级", projectId: project.id});
+await api("/tasks/bulk-update", {method: "POST", body: JSON.stringify({ids: [parent.id], done: true})});
+await Promise.all(Array.from({length: 50}, (_, index) => create({
+  title: MARK + "-project-" + index,
+  ...(index % 2 ? {parentId: parent.id} : {projectId: project.id}),
+})));
+const workspace = await api("/projects/" + project.id);
+assert.equal(workspace.tasks.length, 51);
+assert.equal(workspace.tasks.filter(task => task.parentId === parent.id).length, 25);
+assert.equal(workspace.tasks.find(task => task.id === parent.id).doneAt, null);
+for (const task of workspace.tasks) await api("/tasks/" + task.id, {method: "DELETE"});
+await api("/projects/" + project.id, {method: "DELETE"});
+console.log("并发创建 25 条项目任务和 25 条子任务，归属与上级重开一致");

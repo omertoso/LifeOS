@@ -3,7 +3,7 @@ import dayjs from "dayjs";
 import type { TimeSlot } from "../../lib/types";
 import { clockTime, timeLabel, timeSlot, weekdays } from "../../lib/calendar";
 import { CalendarChip } from "./CalendarChip";
-import { isDone, itemId, layoutBlocks, selection, type DayEntries, type Entry } from "./entries";
+import { entrySlot, isDone, itemId, layoutBlocks, selection, type DayEntries, type Entry } from "./entries";
 
 type Drag = {
   id: number;
@@ -55,11 +55,30 @@ export function WeekGrid({ grid, today, focus, kind, onAdd, onEdit, onMove }: Pr
   const scroll = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [cursor, setCursor] = useState({day: focus, hour: 9});
   const [touchDraw, setTouchDraw] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const days = useMemo(() => grid.map(({ day, items }) => ({
-    day, blocks: layoutBlocks(items), allDay: items.filter(item => !timeSlot(item.data)),
+    day, blocks: layoutBlocks(items), allDay: items.filter(item => !entrySlot(item)),
   })), [grid]);
+
+  function hourKey(e: React.KeyboardEvent, dayIndex: number, hour: number) {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.nativeEvent.isComposing) return;
+    switch (e.key) {
+      case "ArrowUp": hour--; break;
+      case "ArrowDown": hour++; break;
+      case "ArrowLeft": dayIndex--; break;
+      case "ArrowRight": dayIndex++; break;
+      case "Home": hour = 0; break;
+      case "End": hour = 23; break;
+      default: return;
+    }
+    e.preventDefault();
+    const target = days[dayIndex];
+    if (!target || hour < 0 || hour > 23) return;
+    scroll.current?.querySelectorAll<HTMLElement>(".cw-day")[dayIndex]
+      ?.querySelectorAll<HTMLButtonElement>(".cw-hour")[hour]?.focus();
+  }
 
   function cancel() {
     drag.current = null;
@@ -148,7 +167,7 @@ export function WeekGrid({ grid, today, focus, kind, onAdd, onEdit, onMove }: Pr
               </button>
               <div className="cw-all">
                 {allDay.map(item => <CalendarChip key={itemId(item)} item={item} onEdit={onEdit} overdue={day < today} />)}
-                {!allDay.length && <button type="button" onClick={() => onAdd(day)} aria-label={day + " 全天"}>＋</button>}
+                {!allDay.length && <button type="button" tabIndex={-1} onClick={() => onAdd(day)} aria-label={day + " 全天"}>＋</button>}
               </div>
             </div>
           ))}
@@ -156,11 +175,15 @@ export function WeekGrid({ grid, today, focus, kind, onAdd, onEdit, onMove }: Pr
         <div className="cw-body cw-grid" onPointerMove={move} onPointerUp={finish}
           onPointerCancel={cancel} onLostPointerCapture={cancel}>
           <div className="cw-axis">{hours.map(h => <span key={h}>{clockTime(h * 60)}</span>)}</div>
-          {days.map(({ day, blocks }) => (
+          {days.map(({ day, blocks }, dayIndex) => (
             <div key={day} data-day={day} className={`cw-day${day === focus ? " is-focus" : ""}`}
               onPointerDown={e => start(e, day, e.currentTarget)}>
               {hours.map(hour => (
-                <button className="cw-hour" type="button" key={hour} aria-label={day + " " + clockTime(hour * 60) + " 新建"}
+                <button className="cw-hour" type="button" key={hour}
+                  tabIndex={cursor.day === day && cursor.hour === hour ? 0 : -1}
+                  onFocus={() => setCursor({day, hour})}
+                  onKeyDown={e => hourKey(e, dayIndex, hour)}
+                  aria-label={day + " " + clockTime(hour * 60) + " 新建"}
                   onClick={e => { if (!e.detail) onAdd(day, { startMinute: hour * 60, endMinute: (hour + 1) * 60 }); }} />
               ))}
               {blocks.map(({ item, lane, lanes, ...slot }) => (
@@ -186,7 +209,7 @@ export function WeekGrid({ grid, today, focus, kind, onAdd, onEdit, onMove }: Pr
           ))}
         </div>
       </div>
-      <p className="cal-help">拖选按 15 分钟对齐 · 单击新建 1 小时 · 拖动安排改期，拉下沿调整时长 · Esc 取消拖选</p>
+      <p className="cal-help">方向键选时段 · Enter 新建 · 拖选精确到 15 分钟</p>
     </>
   );
 }

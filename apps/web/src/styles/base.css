@@ -29,7 +29,6 @@ body {
 
 /*
  * 字体级别主题绑定：
- * 1. AntD reset / 浏览器默认样式可能给 h1–h6、.ant-app、button、input 等注入浅色黑字；
  * 2. 这里在根节点与元素级强制绑定到 var(--text) / inherit，保证深浅切换时绝不残留黑字或白字。
  */
 h1,
@@ -41,12 +40,6 @@ h6,
 p,
 label {
   color: inherit;
-}
-
-/* AntD 的 App 包裹层必须占满高度并绑定当前主题正文色，防止黑字泄漏到深色模式 */
-.ant-app {
-  height: 100%;
-  color: var(--text);
 }
 
 /* 数字等宽，金额与计数列更好读 */
@@ -114,7 +107,7 @@ label {
   display: block;
   pointer-events: none;
   z-index: 0;
-  opacity: 0.55;
+  opacity: 0.34;
 }
 
 /* 进度 / 状态指示灯 */
