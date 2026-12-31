@@ -35,23 +35,27 @@ export async function activeBlockers(db: Tx, ids: number[]) {
 }
 
 export function assertDependencies(edges: Edge[], additions: Edge[]) {
+  // Topological traversal also scales to a full backup with long dependency chains.
   const graph = new Map<number, number[]>();
+  const incoming = new Map<number, number>();
   for (const { beforeId, afterId } of [...edges, ...additions]) {
     const targets = graph.get(beforeId) ?? [];
     targets.push(afterId);
     graph.set(beforeId, targets);
+    if (!incoming.has(beforeId)) incoming.set(beforeId, 0);
+    incoming.set(afterId, (incoming.get(afterId) ?? 0) + 1);
   }
-  for (const { beforeId, afterId } of additions) {
-    const pending = [afterId];
-    const visited = new Set<number>();
-    while (pending.length) {
-      const current = pending.pop()!;
-      if (current === beforeId) throw new BadRequestException("前后置任务形成循环依赖");
-      if (visited.has(current)) continue;
-      visited.add(current);
-      pending.push(...(graph.get(current) ?? []));
+  const pending = [...incoming.keys()].filter(id => incoming.get(id) === 0);
+  while (pending.length) {
+    const id = pending.pop()!;
+    incoming.delete(id);
+    for (const target of graph.get(id) ?? []) {
+      const remaining = incoming.get(target)! - 1;
+      incoming.set(target, remaining);
+      if (!remaining) pending.push(target);
     }
   }
+  if (incoming.size) throw new BadRequestException("前后置任务形成循环依赖");
 }
 
 export const legacyDependency = { sourceType: "task", targetType: "task", relation: "blocks" } as const;

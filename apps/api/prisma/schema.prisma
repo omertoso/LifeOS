@@ -204,6 +204,8 @@ model LedgerEntry {
 
 /// 知识笔记 —— 一等模块：收件箱 / 标签 / Markdown 正文（调研报告 §6.1-3）
 model Note {
+  focusStarted String?
+  focusPayload String?
   reportKey String? @unique
   id        Int      @id @default(autoincrement())
   title     String

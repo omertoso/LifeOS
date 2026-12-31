@@ -1,8 +1,10 @@
+import { assertTaskTree } from "../tasks/restore-validation";
+import { assertDependencies, taskEdges } from "../tasks/dependencies";
 import { ConflictException, Controller, Get, NotFoundException, Param, Post } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../prisma/prisma.service";
-import { reopenAncestors } from "../tasks/hierarchy-completion";
+import { reopenAncestors, completionExceptions, completedAncestors } from "../tasks/hierarchy-completion";
 import { taskRemovalOptions } from "../tasks/removal-options";
 
 type Tx = Prisma.TransactionClient;
@@ -119,6 +121,8 @@ async function snapshot(tx: Tx, kind: Kind, id: number, parentId: number | null)
     case "task": {
       const children = await tx.task.findMany({ where: { parentId: id }, select: { id: true, doneAt: true } });
       const deps = await tx.taskDependency.findMany({ where: { OR: [{ beforeId: id }, { afterId: id }] } });
+      const completed = (await completedAncestors(tx, [id])).map(t => t.id);
+      const exceptions = await completionExceptions(tx, [id, ...completed]);
       const t = await tx.task.delete({ where });
       if (parentId !== null) {
         await tx.task.updateMany({ where: { id: { in: children.map(child => child.id) } }, data: { parentId } });
@@ -145,6 +149,10 @@ async function snapshot(tx: Tx, kind: Kind, id: number, parentId: number | null)
             data: { parentId: id },
           });
           if (result.count !== children.length) throw conflict();
+          // Preserve explicitly accepted exceptions, but never create a new one on undo.
+          const ancestors = await completedAncestors(db, [id]);
+          const after = await completionExceptions(db, [id, ...ancestors.map(a => a.id)]);
+          for (const parent of after) if (!exceptions.has(parent)) throw conflict();
           for (const dep of deps) await db.taskDependency.create({ data: dep });
         },
       };
@@ -283,6 +291,10 @@ export async function recycle(db: PrismaService, kind: Kind, id: number, options
                   : await client.project.count({ where: ref });
         if (!found) throw conflict();
         await client.entityLink.create({ data: link });
+      }
+      if (kind === "task" || kind === "project") {
+        assertTaskTree(await client.task.findMany({ select: { id: true, parentId: true, projectId: true } }));
+        assertDependencies([], await taskEdges(client));
       }
     };
     return { title: item.title, undo };

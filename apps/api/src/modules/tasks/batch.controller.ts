@@ -17,6 +17,7 @@ type Row = { id: number; doneAt: Date | null; stage: string; priority: string; u
 const conflict = () => new ConflictException("任务状态已变化，请重新核对");
 @Controller("tasks/batch")
 export class BatchController {
+  private restoring = new Set<string>();
   private snapshots = new Map<string, { expires: number; before: Row[]; after: Row[] }>();
   constructor(private readonly db: PrismaService) {}
   @Post()
@@ -49,36 +50,43 @@ export class BatchController {
   @Post(":token/undo")
   async undo(@Param("token") token: string) {
     const snap = this.snapshots.get(token);
-    if (!snap || snap.expires < Date.now()) throw conflict();
-    this.snapshots.delete(token);
-    return this.db.$transaction(async (tx) => {
-      const ids = snap.before.map((t) => t.id);
-      const now = await tx.task.findMany({ where: { id: { in: ids } }, select: fields });
-      if (
-        snap.after.some(
-          (a) =>
-            !now.some(
-              (t) =>
-                t.id === a.id &&
-                t.updatedAt.getTime() === a.updatedAt.getTime() &&
-                t.stage === a.stage &&
-                t.priority === a.priority &&
-                t.doneAt?.getTime() === a.doneAt?.getTime(),
-            ),
+    if (!snap || snap.expires < Date.now() || this.restoring.has(token)) throw conflict();
+    this.restoring.add(token);
+    try {
+      const result = await this.db.$transaction(async (tx) => {
+        if (this.snapshots.get(token) !== snap || snap.expires < Date.now()) throw conflict();
+        const ids = snap.before.map((t) => t.id);
+        const now = await tx.task.findMany({ where: { id: { in: ids } }, select: fields });
+        if (
+          snap.after.some(
+            (a) =>
+              !now.some(
+                (t) =>
+                  t.id === a.id &&
+                  t.updatedAt.getTime() === a.updatedAt.getTime() &&
+                  t.stage === a.stage &&
+                  t.priority === a.priority &&
+                  t.doneAt?.getTime() === a.doneAt?.getTime(),
+              ),
+          )
         )
-      )
-        throw conflict();
-      const reopen = snap.before
-        .filter((t) => !t.doneAt && now.find((n) => n.id === t.id)?.doneAt)
-        .map((t) => t.id);
-      if ((await completedAncestors(tx, reopen)).some((t) => !reopen.includes(t.id))) throw conflict();
-      for (const { id, priority, stage, doneAt } of snap.before)
-        await tx.task.update({ where: { id }, data: { priority, stage, doneAt } });
-      await assertCanComplete(
-        tx,
-        snap.before.filter((t) => t.doneAt && !now.find((n) => n.id === t.id)?.doneAt).map((t) => t.id),
-      );
-      return { restored: ids.length };
-    });
+          throw conflict();
+        const reopen = snap.before
+          .filter((t) => !t.doneAt && now.find((n) => n.id === t.id)?.doneAt)
+          .map((t) => t.id);
+        if ((await completedAncestors(tx, reopen)).some((t) => !reopen.includes(t.id))) throw conflict();
+        for (const { id, priority, stage, doneAt } of snap.before)
+          await tx.task.update({ where: { id }, data: { priority, stage, doneAt } });
+        await assertCanComplete(
+          tx,
+          snap.before.filter((t) => t.doneAt && !now.find((n) => n.id === t.id)?.doneAt).map((t) => t.id),
+        );
+        return { restored: ids.length };
+      });
+      this.snapshots.delete(token);
+      return result;
+    } finally {
+      this.restoring.delete(token);
+    }
   }
 }

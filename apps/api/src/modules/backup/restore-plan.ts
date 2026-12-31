@@ -1,3 +1,5 @@
+import { assertTaskTree } from "../tasks/restore-validation";
+import { assertDependencies } from "../tasks/dependencies";
 import { BadRequestException, ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
@@ -173,7 +175,8 @@ export function planRestore(current: Dump, data: Dump, mode: "replace" | "merge"
           : input;
     const claimed = new Set<number>();
     for (const original of source) {
-      const defaults:Row = key==="renewals" ? {calendarPeriod:null,anchorDay:null,completedAt:null}
+      const defaults:Row = key==="notes" ? {focusStarted:null,focusPayload:null}
+        : key==="renewals" ? {calendarPeriod:null,anchorDay:null,completedAt:null}
         : key==="readingPlans" ? {mode:"daily",readerMode:"study",lastSuccess:null}
         : key==="readingHighlights" ? {startOffset:-1,endOffset:-1} : {};
       const row:Row = {...defaults,...original};
@@ -252,6 +255,20 @@ export function planRestore(current: Dump, data: Dump, mode: "replace" | "merge"
       output.push(row);
     }
   }
+  // Validate after ID remapping, on the exact union that would be committed.
+  const finalRows = (key: Table) => replace ? rows[key] : [...current[key], ...rows[key]];
+  assertTaskTree(finalRows("tasks").map(t => ({
+    id: id(t.id), parentId: t.parentId == null ? null : id(t.parentId),
+    projectId: t.projectId == null ? null : id(t.projectId),
+  })));
+  const dependencies = finalRows("taskDependencies").map(r => ({
+    beforeId: id(r.beforeId), afterId: id(r.afterId),
+  }));
+  for (const link of finalRows("entityLinks")) {
+    if (link.sourceType === "task" && link.targetType === "task" && link.relation === "blocks")
+      dependencies.push({ beforeId: id(link.sourceId), afterId: id(link.targetId) });
+  }
+  assertDependencies([], dependencies);
   const inserted = count(rows);
   const preview = {
     mode,

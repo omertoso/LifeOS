@@ -454,16 +454,40 @@ export class WorkbenchController {
         where: { sourceType: "note", targetType: "task", targetId: task.id },
         select: { sourceId: true },
       });
-      const previous = await tx.note.findFirst({
-        where: { id: { in: saved.map(l => l.sourceId) }, tags: "专注记录", body: { startsWith: prefix } },
-      });
+      const body =
+        prefix +
+        "专注时长 " +
+        Math.floor(dto.seconds / 60) +
+        " 分 " +
+        (dto.seconds % 60) +
+        " 秒" +
+        (dto.notes ? "\n\n" + dto.notes : "") +
+        (dto.next ? "\n\n下一步\n" + dto.next : "");
       const evidence = dto.evidence;
+      const focusPayload = createHash("sha256")
+        .update(JSON.stringify([dto.seconds, dto.notes, dto.next, dto.complete, evidence?.kind]))
+        .digest("hex");
+      // Old notes have no immutable session metadata. Only match a complete header and a tag token.
+      const candidates = await tx.note.findMany({
+        where: {
+          id: { in: saved.map(l => l.sourceId) },
+          OR: [
+            { focusStarted: dto.started },
+            { focusStarted: null, body: { startsWith: prefix }, tags: { contains: "专注记录" } },
+          ],
+        },
+      });
+      const previous = candidates.find(n => n.focusStarted === dto.started) ??
+        candidates.find(n => n.tags?.split(/[,，]/).some(tag => tag.trim() === "专注记录"));
       if (previous) {
         const prior = await tx.entityLink.findFirst({
           where: { sourceType: "goal", targetType: "note", targetId: previous.id, relation: { startsWith: "outcome_" } },
         });
-        if (prior?.sourceId !== evidence?.goal || (prior && prior.relation !== "outcome_" + evidence?.kind))
-          throw new ConflictException("本次专注已保存，请先核对已存笔记");
+        const changed = previous.focusPayload !== null
+          ? previous.focusPayload !== focusPayload
+          : previous.body !== body || (dto.complete && !task.doneAt);
+        if (changed || prior?.sourceId !== evidence?.goal || (prior && prior.relation !== "outcome_" + evidence?.kind))
+          throw new ConflictException("本次专注已保存，提交内容有变化，请先复制草稿并核对已存笔记");
         return previous;
       }
       if (evidence) {
@@ -475,17 +499,8 @@ export class WorkbenchController {
           ] } }))
           throw new ConflictException("请填写专注笔记并核对项目与目标，或改为仅保存专注记录");
       }
-      const body =
-        prefix +
-        "专注时长 " +
-        Math.floor(dto.seconds / 60) +
-        " 分 " +
-        (dto.seconds % 60) +
-        " 秒" +
-        (dto.notes ? "\n\n" + dto.notes : "") +
-        (dto.next ? "\n\n下一步\n" + dto.next : "");
       const note = await tx.note.create({
-        data: { title: ("专注 · " + task.title).slice(0, 200), body, tags: "专注记录", inbox: false },
+        data: { title: ("专注 · " + task.title).slice(0, 200), body, tags: "专注记录", inbox: false, focusStarted: dto.started, focusPayload },
       });
       const source = { sourceType: "note", sourceId: note.id };
       await tx.entityLink.create({ data: { ...source, targetType: "task", targetId: task.id } });
