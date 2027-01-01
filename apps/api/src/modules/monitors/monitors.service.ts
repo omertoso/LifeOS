@@ -1,6 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
-import { builtinSource, fetchBuiltin, isBuiltinKey } from "./builtin-sources";
+import { builtinSource, sampleBuiltin, isBuiltinKey } from "./builtin-sources";
 
 export type MonitorSignal = "buy" | "watch" | "high" | "none" | "empty";
 
@@ -37,7 +37,7 @@ export function assessMonitor(input: AssessInput): MonitorAdvice {
   }
   const current = valuesAsc[valuesAsc.length - 1] as number;
   if (targetValue == null) {
-    return { signal: "none", label: "未设目标", reason: "设置目标价后才会给出买入建议", trend };
+    return { signal: "none", label: "未设目标", reason: input.voice === "level" ? "仅记录走势，可编辑设置提醒线" : "设置目标价后才会给出买入建议", trend };
   }
 
   const voice = input.voice ?? "price";
@@ -206,8 +206,7 @@ export class MonitorsService {
         orderBy: { takenAt: "desc" },
       });
       if (today) return { value: today.value, reused: true };
-      const num = await fetchBuiltin(item.fetchPath);
-      const credit = builtinSource(item.fetchPath)?.credit;
+      const { value: num, credit } = await sampleBuiltin(item.fetchPath);
       await this.db.monitorSample.create({
         data: { itemId, value: num, source: "auto", memo: credit },
       });

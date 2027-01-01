@@ -1,6 +1,6 @@
 {
   "name": "@lifeos/api",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "scripts": {
     "build": "nest build",
@@ -11,7 +11,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
-    "test": "node scripts/with-test-instance.mjs test-functional.mjs test-cycles.mjs test-growth.mjs test-consistency.mjs",
+    "test": "node scripts/test-discovery.mjs && node scripts/with-test-instance.mjs test-functional.mjs test-cycles.mjs test-growth.mjs test-consistency.mjs",
     "test:outcome": "node scripts/with-test-instance.mjs test-outcome.mjs",
     "test:data-safety": "node scripts/with-test-instance.mjs test-data-safety.mjs",
     "test:db-upgrade": "node scripts/check-db-upgrade.mjs",

@@ -1,3 +1,4 @@
+import { DayFlag, type Holidays } from "../Holidays";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import dayjs from "dayjs";
 import type { TimeSlot } from "../../lib/types";
@@ -17,6 +18,7 @@ type Drag = {
 };
 type Preview = { day: string; slot: TimeSlot; moving?: Entry };
 type Props = {
+  holidays: Holidays;
   grid: DayEntries[];
   today: string;
   focus: string;
@@ -51,7 +53,7 @@ function draft(drag: Drag, x: number, y: number): Preview {
   return { day: target?.dataset.day ?? day, slot: { startMinute, endMinute: startMinute + duration }, moving: item };
 }
 
-export function WeekGrid({ grid, today, focus, kind, onAdd, onEdit, onMove }: Props) {
+export function WeekGrid({ holidays, grid, today, focus, kind, onAdd, onEdit, onMove }: Props) {
   const scroll = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -163,7 +165,7 @@ export function WeekGrid({ grid, today, focus, kind, onAdd, onEdit, onMove }: Pr
           {days.map(({ day, allDay }, i) => (
             <div className={`cw-head${day === focus ? " is-focus" : ""}`} key={day}>
               <button className="cw-date" onClick={() => onAdd(day)} aria-label={day + " 新建全天安排"}>
-                {weekdays[i]} <b aria-current={day === today ? "date" : undefined}>{dayjs(day).date()}</b><span>＋</span>
+                {weekdays[i]} <b aria-current={day === today ? "date" : undefined}>{dayjs(day).date()}</b><DayFlag item={holidays.byDay.get(day)}/><span>＋</span>
               </button>
               <div className="cw-all">
                 {allDay.map(item => <CalendarChip key={itemId(item)} item={item} onEdit={onEdit} overdue={day < today} />)}

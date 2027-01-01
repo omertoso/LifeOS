@@ -52,6 +52,13 @@ globalThis.fetch = async (resource, options) => {
   const url = new URL(resource.url ?? resource);
   if (["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return original(resource, options);
   switch (url.hostname) {
+    case "api.frankfurter.dev": {
+      const base = url.searchParams.get("base");
+      const rates = { USD: 6.6806, EUR: 7.5, JPY: 0.045, HKD: 0.91, GBP: 8.8 };
+      return Response.json({ amount: 1, base, rates: { CNY: rates[base] } });
+    }
+    case "api.coingecko.com":
+      return Response.json({ bitcoin: { usd: 65000 }, ethereum: { usd: 2450 }, solana: { usd: 146 } });
     case "api.frankfurter.app":
       return Response.json({ amount: 1, base: "USD", rates: { CNY: 6.6806 } });
     case "www.sge.com.cn":

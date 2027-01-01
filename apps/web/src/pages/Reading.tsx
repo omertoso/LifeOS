@@ -1,3 +1,4 @@
+import { Discovery, ReadingNav } from "../components/Discovery";
 import {Learning} from "../components/planning/Strategy";
 import { QueryError } from "../components/ui/query-error";
 import { useFeedback, WorkspaceDialog } from "@/components/ui/overlays";
@@ -217,6 +218,11 @@ function Review({ due, count,submit, pending }: { due: Word[];count:number; subm
 }
 
 export function ReadingPage() {
+  const [params]=useSearchParams();
+  const feed=params.get("feed");
+  return feed?<Discovery key={feed} feed={feed}/>:<Library/>;
+}
+function Library() {
   const qc = useQueryClient();
   const { message, modal } = useFeedback();
   const [params, setParams] = useSearchParams();
@@ -304,6 +310,7 @@ export function ReadingPage() {
 
   return (
     <div>
+      <ReadingNav/>
       <PageHead title="RSS 订阅" desc={`${plans.length} 个订阅源 · 今日收到 ${received} 篇`}
         actions={<>
           {plans.some(p=>p.enabled) && <Button icon={<LucideRefreshCw className={deliver.isPending?"animate-spin":""} />} disabled={deliver.isPending} onClick={() => deliver.mutate(false)}>立即获取</Button>}

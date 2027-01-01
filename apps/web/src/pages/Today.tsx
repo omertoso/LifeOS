@@ -1,3 +1,4 @@
+import { TodayBrief } from "../components/Discovery";
 
 const Outcome=lazy(()=>import("../components/planning/Outcome").then(m=>({default:m.Outcome})));
 import {useDesk,readLocal} from "../components/workbench/context";
@@ -302,6 +303,7 @@ export function TodayPage() {
           <span>{exerciseLeft > 0 ? <>本周运动还差 <b>{exerciseLeft}</b> 分钟</> : "本周运动已达标"}</span>
         )}
       </TodayHeader>
+      <TodayBrief today={today}/>
       {Object.values(readLocal<Record<string,unknown>>("watch.v1",{})).some(v=>v===true) && <Suspense fallback={null}><TodayWatch/></Suspense>}
 
       {(session||recent.length>0)&&<div className="desk-recent">

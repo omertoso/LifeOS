@@ -2,7 +2,7 @@
 
 # LifeOS · 个人成长工作台
 
-中文 · [English](#en) · [0.2.0 更新说明](docs/Release-0.2.0.md)
+中文 · [English](#en) · [0.3.0 更新说明](docs/Release-0.3.0.md)
 
 **你希望这周结束时，手里多出什么？**
 

@@ -1,3 +1,4 @@
+import { useHolidays, MonthStrip, DayFlag } from "../components/Holidays";
 import { useFeedback, WorkspaceDialog } from "@/components/ui/overlays";
 import { TextInput } from "@/components/ui/fields";
 import { useMemo, useState } from "react";
@@ -47,6 +48,7 @@ export function CalendarPage() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [drawKind, setDrawKind] = useState<DrawKind>("task");
   const days = useMemo(() => calendarDays(dayjs(focus), view), [focus, view]);
+  const holidays=useHolidays(days[0]!.format("YYYY-MM-DD"),days[days.length-1]!.format("YYYY-MM-DD"));
   const [taskQuery, eventQuery] = calendarQueries(days, showTaskRanges);
   const calendar = useQuery({ queryKey: taskQuery.key, queryFn: () => api.get<TaskCalendar>(taskQuery.url) });
   const events = useQuery({ queryKey: eventQuery.key, queryFn: () => api.get<CalendarEvent[]>(eventQuery.url) });
@@ -157,6 +159,7 @@ export function CalendarPage() {
           />
         </div>
       )}
+      <MonthStrip holidays={holidays} focus={focus} today={today}/>
       <div className="filter-bar cal-toolbar">
         <Segmented value={view} onChange={mode => go(focus, mode)}
           options={[{ label: "月视图", value: "month" }, { label: "周视图", value: "week" }]} />
@@ -183,7 +186,7 @@ export function CalendarPage() {
       {calendar.isError || events.isError ? (
         <div role="alert">日历读取失败 <Button onClick={() => { void calendar.refetch(); void events.refetch(); }}>重试</Button></div>
       ) : calendar.isLoading || events.isLoading ? <Loading label="正在加载日历" /> : week ? (
-        <WeekGrid key={grid[0]?.day} grid={grid} today={today} focus={focus} kind={drawKind === "event" ? "event" : "task"}
+        <WeekGrid holidays={holidays} key={grid[0]?.day} grid={grid} today={today} focus={focus} kind={drawKind === "event" ? "event" : "task"}
           onAdd={(day, slot) => add(day, drawKind, slot)} onEdit={edit}
           onMove={requestMove} />
       ) : (
@@ -210,9 +213,11 @@ export function CalendarPage() {
                 }}>
                 <div className="cal-cell-head">
                   <button className="cal-date" onClick={() => go(day, "week")} aria-label={label + " 周视图"}>{d.date()}</button>
+                  <DayFlag item={holidays.byDay.get(day)}/>
                   <button className="cal-add" onClick={() => add(day)} aria-label={label + " 加待办"}><LucidePlus /></button>
                   <button className="cal-add" onClick={() => add(day, "event")} aria-label={label + " 加日程"}><LucideCalendar /></button>
                 </div>
+                {holidays.byDay.get(day)?.isOffDay&&<div className="disc-festival">{holidays.byDay.get(day)?.name}</div>}
                 {(showAll ? items : items.slice(0, 4)).map(item => (
                   <CalendarChip key={itemId(item)} item={item} onEdit={edit} overdue={item.kind === "task" ? Boolean(item.data.dueDay && item.data.dueDay < today) : day < today}
                     onDrag={current => { setOrigin(day); setDrag(current); setDropHint(null); }} />

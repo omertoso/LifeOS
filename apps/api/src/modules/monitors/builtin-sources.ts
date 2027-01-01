@@ -15,8 +15,17 @@ export interface BuiltinSource {
   credit: string;
 }
 
+const currencies = { usd: "美元", eur: "欧元", jpy: "日元", hkd: "港币", gbp: "英镑" };
+const assets = { btc: ["bitcoin","比特币"], eth: ["ethereum","以太坊"], sol: ["solana","Solana"] } as const;
 export const BUILTIN_SOURCES: readonly BuiltinSource[] = [
-  { key: "usd-cny", name: "美元兑人民币", unit: "元", emoji: "", voice: "level", credit: "Frankfurter · 1 美元合多少人民币" },
+  ...Object.entries(currencies).map(([code,name]) => ({
+    key: code+"-cny", name: name+"兑人民币", unit:"元", emoji:"", voice:"level" as const,
+    credit: "Frankfurter · 1 "+name+"合多少人民币",
+  })),
+  ...Object.entries(assets).map(([code,[,name]]) => ({
+    key: code+"-usd", name: name+" / USD", unit:"美元", emoji:"", voice:"level" as const,
+    credit: "CoinGecko / Currency API · "+code.toUpperCase()+" 美元日采样，非实时行情",
+  })),
   { key: "gold-au9999", name: "黄金 Au99.99", unit: "元/克", emoji: "", voice: "price", credit: "上海黄金交易所" },
   { key: "hdd-4tb-usd-tb", name: "4TB 机械硬盘", unit: "元", emoji: "", voice: "price", credit: "HDDHunt × 当日汇率，整盘人民币" },
 ];
@@ -103,9 +112,9 @@ export function parseHdd4tbUsdPerTb(body: string): number {
 
 const FETCH_MS = 20_000;
 
-async function getText(url: string, headers: Record<string, string>): Promise<string> {
+async function getText(url: string, headers: Record<string, string>, timeout = FETCH_MS): Promise<string> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_MS);
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const res = await fetch(url, { headers, signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -118,12 +127,41 @@ async function getText(url: string, headers: Record<string, string>): Promise<st
   }
 }
 
-export async function fetchBuiltin(key: string): Promise<number> {
+export async function sampleBuiltin(key: string) {
   const source = builtinSource(key);
   if (!source) throw new Error("没有这个内置信息源");
+  if (!key.endsWith("-usd")) return { value: await fetchDaily(key), credit: source.credit };
 
-  if (key === "usd-cny") {
-    const text = await getText("https://api.frankfurter.app/latest?from=USD&to=CNY", { Accept: "application/json" });
+  const [id] = assets[key.slice(0, 3) as keyof typeof assets];
+  const pair = key.toUpperCase();
+  const headers = { Accept: "application/json" };
+  try {
+    const raw = await getText("https://api.coingecko.com/api/v3/simple/price?ids=" + id + "&vs_currencies=usd", headers, 5500);
+    const value = JSON.parse(raw)?.[id]?.usd;
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) throw new Error("无报价");
+    return { value, credit: "CoinGecko · " + pair };
+  } catch {
+    const raw = await getText("https://latest.currency-api.pages.dev/v1/currencies/usd.json", headers, 7500);
+    const { date, usd } = JSON.parse(raw);
+    const stamp = Date.parse(date + "T00:00:00Z");
+    const age = Date.now() - stamp;
+    if (!Number.isFinite(stamp) || new Date(stamp).toISOString().slice(0, 10) !== date ||
+        age < -86400000 || age > 3 * 86400000) throw new Error("备用报价的日期无效或已经过期");
+    // USD is the base currency. Invert units per dollar to get dollars per asset.
+    const units = usd?.[key.slice(0, 3)];
+    if (typeof units !== "number" || units <= 0 || !Number.isFinite(1 / units) || !Number.isFinite(units))
+      throw new Error("没有可用的美元报价");
+    return { value: 1 / units, credit: "Currency API · " + pair + " · " + date };
+  }
+}
+
+export async function fetchBuiltin(key: string): Promise<number> {
+  return (await sampleBuiltin(key)).value;
+}
+
+async function fetchDaily(key: string): Promise<number> {
+  if (key.endsWith("-cny")) {
+    const text = await getText("https://api.frankfurter.dev/v1/latest?base="+key.slice(0,3).toUpperCase()+"&symbols=CNY", { Accept: "application/json" });
     return parseUsdCny(JSON.parse(text) as unknown);
   }
 

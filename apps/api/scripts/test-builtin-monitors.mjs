@@ -49,7 +49,7 @@ hdd === 37.25 ? ok("硬盘取最后一天的 4TB 档") : ng(`硬盘解析得到 
 const yuan = cnyFor4tbDrive(31.25, 6.6806);
 yuan === 835.08 ? ok("4TB 整盘按汇率换成人民币") : ng(`人民币换算得到 ${yuan}`);
 
-console.log("\n[采集] 一次性实例上的三个内置源");
+console.log("\n[采集] 一次性实例上的内置源");
 const catalog = await api("/monitors/builtins");
 const keys = Array.isArray(catalog.body) ? catalog.body.map((s) => s.key) : [];
 catalog.status === 200 && keys.includes("usd-cny") && keys.includes("gold-au9999") && keys.includes("hdd-4tb-usd-tb")
@@ -64,6 +64,13 @@ bad.status === 400 ? ok("未知信息源被拒绝") : ng(`未知信息源应 400
 
 const ranges = {
   "usd-cny": [4, 12],
+  "eur-cny": [4, 12],
+  "jpy-cny": [0.01, 0.1],
+  "hkd-cny": [0.4, 1.5],
+  "gbp-cny": [5, 18],
+  "btc-usd": [10000, 500000],
+  "eth-usd": [100, 30000],
+  "sol-usd": [1, 2000],
   "gold-au9999": [200, 2000],
   "hdd-4tb-usd-tb": [200, 8000],
 };

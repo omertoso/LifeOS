@@ -15,6 +15,7 @@ import type { BuiltinSource, MonitorHistory, MonitorItem, MonitorSignal } from "
 import { LineChart, Sparkline } from "../components/LineChart";
 import { Button, Chip, EmptyState, Fields, Field, Loading, Row } from "../components/ui";
 import { useStagger } from "../components/motion/Reveal";
+import "../styles/discovery.css";
 import { PageHead } from "../components/layout/PageHead";
 
 interface MonitorFormValues {
@@ -69,7 +70,7 @@ export function MonitorsPage() {
   const builtins = useQuery({
     queryKey: ["monitor-builtins"],
     queryFn: () => api.get<BuiltinSource[]>("/monitors/builtins"),
-    enabled: creating || Boolean(editing),
+
   });
   const detail = useQuery({
     queryKey: ["monitor-history", detailId, detailDays],
@@ -189,6 +190,13 @@ export function MonitorsPage() {
 
   const [searchParams] = useSearchParams();
   const nameQuery = (searchParams.get("q") ?? "").trim();
+  const follow = useMutation({
+    mutationFn: (s: BuiltinSource) => api.post<{id:number}>("/monitors", {
+      name:s.name,unit:s.unit,source:"builtin",fetchPath:s.key,intervalMin:1440,
+    }),
+    onSuccess: ({id}) => { invalidate(); fetchNow.mutate(id); },
+    onError: (e:Error) => void message.error(e.message),
+  });
   const rows = (items.data ?? []).filter((m) => !nameQuery || m.name.includes(nameQuery));
 
   return (
@@ -198,6 +206,17 @@ export function MonitorsPage() {
         actions={<Button variant="primary" onClick={() => openEditor(null)}>新建监控</Button>}
       />
 
+      {builtins.data && items.data && <section className="panel disc-market">
+        <h2>自选关注</h2><p>只采集你关注的项目，每天更新一次。可随时暂停或设置提醒线。</p>
+        {["cny","usd"].map(unit=><div key={unit}><strong>{unit==="cny"?"汇率":"数字资产"}</strong>
+          {builtins.data.filter(s=>s.key.endsWith("-"+unit)).map(s=>{
+            const existing=items.data.find(m=>m.source==="builtin"&&m.fetchPath===s.key);
+            return <button key={s.key} title={s.credit} disabled={follow.isPending||!!existing}
+              data-active={!!existing} onClick={()=>follow.mutate(s)}>
+              {existing?(existing.status==="paused"?"已暂停":"✓"):"＋"} {s.key.toUpperCase().replace("-"," / ")}
+            </button>;
+          })}</div>)}
+      </section>}
       {items.isError && !items.data ? <QueryError retry={() => items.refetch()} /> : items.isLoading ? (
         <Loading label="LOADING MONITORS" />
       ) : (items.data ?? []).length === 0 ? (
@@ -451,7 +470,7 @@ export function MonitorsPage() {
               }
             >
               <Combobox
-                placeholder="汇率、黄金或 4TB 硬盘指数"
+                placeholder="汇率、数字资产、黄金或硬盘指数"
                 options={(builtins.data ?? []).map((s) => ({
                   value: s.key,
                   label: `${s.name}（${s.unit}）`,

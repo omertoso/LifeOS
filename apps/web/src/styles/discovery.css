@@ -1,0 +1,360 @@
+.disc-nav,
+.disc-tools,
+.disc-heading,
+.disc-status,
+.disc-meta,
+.disc-actions,
+.disc-market > div,
+.disc-month,
+.disc-brief,
+.disc-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.disc-nav {
+  gap: 24px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+.disc-nav a,
+.disc-list button,
+.disc-tools a,
+.disc-actions a,
+.disc-market button,
+.disc-brief a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.disc-nav a {
+  padding: 9px 0 12px;
+  color: var(--text-3);
+  font-size: 14px;
+  border-bottom: 2px solid transparent;
+}
+.disc-nav a[aria-current] {
+  border-color: var(--yellow);
+  color: var(--text);
+  font-weight: 600;
+}
+.disc-nav svg,
+.disc-list svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.disc-list,
+.disc-market {
+  padding: clamp(14px, 2.5vw, 32px);
+  min-width: 0;
+}
+.disc-heading {
+  justify-content: space-between;
+}
+.disc-heading h1 {
+  font-size: 26px;
+  line-height: 1.4;
+  margin: 4px 0;
+  font-weight: 650;
+}
+.disc-follow,
+.disc-market button,
+.disc-tools a,
+.disc-search input,
+.disc-search select {
+  min-height: 34px;
+  border-radius: 7px;
+  padding: 6px 12px;
+  font-size: 13px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  border: 1px solid var(--line);
+}
+.disc-follow[aria-pressed="true"],
+.disc-market button[data-active="true"] {
+  background: var(--yellow-bg);
+  color: var(--yellow-ink);
+  border-color: var(--yellow-line);
+}
+.disc-tools {
+  margin-top: 22px;
+  gap: 6px;
+}
+.disc-tools a {
+  background: transparent;
+  border-color: transparent;
+}
+.disc-tools a[aria-current] {
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 600;
+}
+.disc-search {
+  margin-left: auto;
+  max-width: 100%;
+  gap: 6px;
+}
+.disc-search input {
+  width: 195px;
+  min-width: 0;
+  max-width: 100%;
+}
+.disc-search select {
+  max-width: 45%;
+  cursor: pointer;
+}
+.disc-status,
+.disc-meta,
+.disc-actions,
+.disc-market p,
+.disc-month,
+.disc-brief {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.disc-status {
+  padding: 15px 0 12px;
+}
+.disc-status span {
+  margin-right: auto;
+}
+.disc-item {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  padding: 21px 0;
+  overflow-wrap: anywhere;
+}
+.disc-rank {
+  font: 500 23px/1.15 var(--f-display);
+  color: var(--text-4);
+}
+.disc-item:nth-of-type(-n + 3) .disc-rank {
+  color: var(--yellow-ink);
+}
+.disc-title {
+  font-size: 17px;
+  line-height: 1.45;
+  font-weight: 600;
+}
+.disc-title svg {
+  display: inline;
+  color: var(--text-4);
+  vertical-align: middle;
+}
+.disc-item p,
+.disc-market p {
+  color: var(--text-3);
+  line-height: 1.6;
+  margin: 6px 0;
+  font-size: 13px;
+  max-width: 78ch;
+}
+.disc-meta {
+  margin-top: 10px;
+  gap: 14px;
+}
+.disc-meta span:before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--blue);
+  margin-right: 6px;
+  vertical-align: 2px;
+}
+.disc-meta b {
+  color: var(--green);
+  font: 500 12px var(--f-mono);
+}
+.disc-actions {
+  gap: 15px;
+  padding-top: 3px;
+}
+.disc-actions a,
+.disc-title:hover,
+.disc-list button:hover,
+.disc-month a:hover,
+.disc-brief a:hover,
+.disc-meta a:hover {
+  color: var(--yellow-ink);
+}
+.disc-empty {
+  padding: 42px 0;
+  text-align: center;
+  color: var(--text-3);
+}
+.disc-market {
+  margin: 14px 0 18px;
+}
+.disc-market h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+.disc-market > div {
+  gap: 8px;
+  margin-top: 14px;
+}
+.disc-market strong {
+  font-size: 13px;
+  min-width: 64px;
+}
+.disc-market button:not(:disabled):hover {
+  border-color: var(--yellow-line);
+}
+.disc-market button:disabled {
+  cursor: default;
+}
+.disc-day {
+  display: inline-block;
+  color: var(--orange);
+  background: var(--orange-bg);
+  font: 600 10px/17px var(--f-mono);
+  text-align: center;
+  min-width: 17px;
+  border-radius: 4px;
+}
+.disc-day.off {
+  color: var(--green);
+  background: var(--green-bg);
+}
+.disc-festival {
+  font-size: 11px;
+  color: var(--green);
+  margin: 0 0 4px 4px;
+}
+.disc-month,
+.disc-brief {
+  padding: 12px 0;
+  gap: 10px 20px;
+  border-block: 1px solid var(--line);
+  margin: 0 0 16px;
+}
+.disc-month strong {
+  color: var(--text);
+}
+.disc-month a:last-child {
+  margin-left: auto;
+}
+.disc-brief a {
+  max-width: 100%;
+  min-width: 0;
+  color: var(--text-2);
+}
+.disc-brief b {
+  flex-shrink: 0;
+  color: var(--yellow-ink);
+}
+.disc-brief span {
+  max-width: 29ch;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+@media (max-width: 960px) {
+  .disc-item {
+    grid-template-columns: 30px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .disc-actions {
+    grid-column: 2;
+  }
+  .disc-search {
+    margin-left: 0;
+    width: 100%;
+  }
+  .disc-search input {
+    flex: 1;
+  }
+}
+@media (max-width: 640px) {
+  .disc-nav {
+    gap: 15px;
+  }
+  .disc-nav a {
+    font-size: 13px;
+  }
+  .disc-heading h1 {
+    font-size: 21px;
+  }
+  .disc-follow,
+  .disc-tools a,
+  .disc-search input,
+  .disc-search select,
+  .disc-market button {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .disc-item {
+    grid-template-columns: 22px minmax(0, 1fr);
+    padding: 16px 0;
+  }
+  .disc-title {
+    font-size: 15px;
+  }
+  .disc-rank {
+    font-size: 18px;
+  }
+  .disc-market strong {
+    width: 100%;
+  }
+  .disc-actions {
+    gap: 12px;
+  }
+  .disc-brief {
+    gap: 6px;
+  }
+  .disc-month a:last-child {
+    margin-left: 0;
+  }
+  .disc-festival {
+    margin-left: 0;
+    text-align: center;
+    font-size: 10px;
+  }
+  .cal-cell-head .disc-day {
+    min-width: 13px;
+    font-size: 9px;
+    line-height: 14px;
+  }
+}
+.disc-year summary {
+  cursor: pointer;
+  color: var(--yellow-ink);
+}
+.disc-year[open] {
+  width: 100%;
+  order: 5;
+}
+.disc-year > div {
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-top: 12px;
+}
+.disc-year > div > a {
+  display: grid;
+  grid-template-columns: 1fr 1.7fr 1.6fr 1.8fr;
+  gap: 8px;
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.disc-year b {
+  color: var(--text);
+}
+.disc-year > div > a span:last-child {
+  color: var(--green);
+}
+@media (max-width: 640px) {
+  .disc-year > div > a {
+    grid-template-columns: 1fr 1.6fr;
+  }
+}

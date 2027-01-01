@@ -6,7 +6,7 @@ export class ApiError extends Error {
 
 /** 极简 fetch 封装：/api 前缀走 vite 代理到 8100 */
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const deadline = !init && !path.startsWith("/backup/export") ? AbortSignal.timeout(8000) : undefined;
+  const deadline = !init && !path.startsWith("/backup/export") ? AbortSignal.timeout(path.startsWith("/discovery/") ? 15000 : 8000) : undefined;
   const res = await fetch(`/api${path}`, {
     ...init,
     signal: init?.signal ?? deadline,
